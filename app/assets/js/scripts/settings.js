@@ -677,12 +677,33 @@ async function resolveDropinModsForUI(){
         return
     }
 
-    if(CACHE_DROPIN_MODS.length === 0){
-        content.innerHTML = `<div class="settingsDropinEmpty">${Lang.queryJS('settings.dropinMods.empty')}</div>`
-        return
-    }
-
     let dropinMods = ''
+
+    // Dawn은 배포 모듈이지만 선택 모드이므로 기존 '설치된 모드' 목록에 같이 보여준다.
+    const dawn = serv.modules.find(m => {
+        const id = String(m.rawModule.id || '')
+        const required = typeof m.getRequired === 'function' ? m.getRequired() : null
+        return id.startsWith('generated:dawn:') && required != null && required.value === false
+    })
+    if(dawn != null){
+        const name = dawn.rawModule.name || 'Dawn Loader'
+        const enabled = ConfigManager.getDawnEnabled()
+        dropinMods += `<div id="__dawn_optional__" class="settingsBaseMod settingsDropinMod" ${enabled ? 'enabled' : ''}>
+                    <div class="settingsModContent">
+                        <div class="settingsModMainWrapper">
+                            <div class="settingsModStatus"></div>
+                            <div class="settingsModDetails">
+                                <span class="settingsModName">${escapeModHtml(name)}</span>
+                                <div class="settingsDropinRemoveWrapper"></div>
+                            </div>
+                        </div>
+                        <label class="toggleSwitch">
+                            <input type="checkbox" dawnmod ${enabled ? 'checked' : ''}>
+                            <span class="toggleSwitchSlider"></span>
+                        </label>
+                    </div>
+                </div>`
+    }
 
     for(const dropin of CACHE_DROPIN_MODS){
         const displayName = dropin.fullName
@@ -707,14 +728,33 @@ async function resolveDropinModsForUI(){
                 </div>`
     }
 
+    if(dropinMods === ''){
+        content.innerHTML = `<div class="settingsDropinEmpty">${Lang.queryJS('settings.dropinMods.empty')}</div>`
+        return
+    }
+
     content.innerHTML = dropinMods
 }
 
 
 function bindModsToggleSwitch(){
-    const sEls = settingsModsContainer.querySelectorAll('[formod]')
+    const sEls = settingsModsContainer.querySelectorAll('[formod], [dawnmod]')
     Array.from(sEls).forEach(v => {
         v.onchange = () => {
+            if(v.hasAttribute('dawnmod')){
+                const row = document.getElementById('__dawn_optional__')
+                if(row != null){
+                    if(v.checked){
+                        row.setAttribute('enabled', '')
+                    } else {
+                        row.removeAttribute('enabled')
+                    }
+                }
+                ConfigManager.setDawnEnabled(v.checked)
+                ConfigManager.save()
+                return
+            }
+
             const row = document.getElementById(v.getAttribute('formod'))
             if(row == null){
                 return
@@ -884,8 +924,6 @@ async function reloadDropinMods(){
 
 async function resolveDistroModsForUI(){
     const content = document.getElementById('settingsDistroModsContent')
-    const optionalContainer = document.getElementById('settingsOptionalModsContainer')
-    const optionalContent = document.getElementById('settingsOptionalModsContent')
     if(content == null){
         return
     }
@@ -894,82 +932,45 @@ async function resolveDistroModsForUI(){
     const serv = distro.getServerById(ConfigManager.getSelectedServer())
     if(serv == null){
         content.innerHTML = ''
-        if(optionalContainer != null) optionalContainer.style.display = 'none'
         return
     }
 
+    // 선택 모드는 '설치된 모드' 목록에 표시하므로 여기서는 필수 모드만 보여준다.
     const mods = serv.modules.filter(m => {
         const type = m.rawModule.type
-        return type === Type.FabricMod || type === Type.ForgeMod || type === Type.LiteMod
+        const required = typeof m.getRequired === 'function' ? m.getRequired() : { value: true, def: true }
+        return (type === Type.FabricMod || type === Type.ForgeMod || type === Type.LiteMod)
+            && required != null && required.value !== false
     })
 
-    const requiredMods = []
-    const optionalMods = []
-    for(const m of mods){
-        const required = typeof m.getRequired === 'function'
-            ? m.getRequired()
-            : { value: true, def: true }
-        if(required != null && required.value === false){
-            optionalMods.push({ m, required })
-        } else {
-            requiredMods.push(m)
+    if(mods.length === 0){
+        content.innerHTML = ''
+        const distroContainer = document.getElementById('settingsDistroModsContainer')
+        if(distroContainer != null) distroContainer.style.display = 'none'
+        return
+    }
+
+    content.innerHTML = mods.map(m => {
+        const name = m.rawModule.name || m.rawModule.id
+        let installed = false
+        try {
+            installed = fs.existsSync(m.getPath())
+        } catch (err) {
+            installed = false
         }
-    }
-
-    function renderRows(list, withToggle){
-        return list.map((entry) => {
-            const m = entry.m || entry
-            const required = entry.required || { value: true, def: true }
-            const name = m.rawModule.name || m.rawModule.id
-            let installed = false
-            try {
-                installed = fs.existsSync(m.getPath())
-            } catch (err) {
-                installed = false
-            }
-            const stateText = installed
-                ? Lang.query('ejs.settings.distroModInstalled')
-                : Lang.query('ejs.settings.distroModPending')
-            const toggle = withToggle
-                ? `<label class="toggleSwitch">
-                    <input type="checkbox" distromod="${escapeModHtml(m.rawModule.id)}" ${ConfigManager.getDawnEnabled(required.def) ? 'checked' : ''}>
-                    <span class="toggleSwitchSlider"></span>
-                </label>`
-                : ''
-            return `<div class="settingsDistroMod">
-                <span class="settingsDistroModName">${escapeModHtml(name)}</span>
-                ${toggle}
-                <span class="settingsDistroModState ${installed ? 'installed' : ''}">${stateText}</span>
-            </div>`
-        }).join('')
-    }
-
-    content.innerHTML = renderRows(requiredMods, false)
-    const distroContainer = document.getElementById('settingsDistroModsContainer')
-    if(distroContainer != null){
-        distroContainer.style.display = requiredMods.length > 0 ? '' : 'none'
-    }
-
-    if(optionalContainer != null && optionalContent != null){
-        optionalContent.innerHTML = renderRows(optionalMods, true)
-        optionalContainer.style.display = optionalMods.length > 0 ? '' : 'none'
-    }
-}
-
-function bindDistroModsToggleSwitch(){
-    for(const el of document.querySelectorAll('[distromod]')){
-        el.addEventListener('change', () => {
-            // 현재 선택 모드는 Dawn 하나다. Dawn 설정은 기존 설정 탭과 같은 값을 쓴다.
-            ConfigManager.setDawnEnabled(el.checked)
-            ConfigManager.save()
-        })
-    }
+        const stateText = installed
+            ? Lang.query('ejs.settings.distroModInstalled')
+            : Lang.query('ejs.settings.distroModPending')
+        return `<div class="settingsDistroMod">
+            <span class="settingsDistroModName">${escapeModHtml(name)}</span>
+            <span class="settingsDistroModState ${installed ? 'installed' : ''}">${stateText}</span>
+        </div>`
+    }).join('')
 }
 
 
 async function prepareModsTab(){
     await runSettingsStep('distro mods', resolveDistroModsForUI)
-    bindDistroModsToggleSwitch()
     await reloadDropinMods()
 }
 
