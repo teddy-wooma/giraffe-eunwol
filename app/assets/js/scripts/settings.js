@@ -884,6 +884,8 @@ async function reloadDropinMods(){
 
 async function resolveDistroModsForUI(){
     const content = document.getElementById('settingsDistroModsContent')
+    const optionalContainer = document.getElementById('settingsOptionalModsContainer')
+    const optionalContent = document.getElementById('settingsOptionalModsContent')
     if(content == null){
         return
     }
@@ -892,6 +894,7 @@ async function resolveDistroModsForUI(){
     const serv = distro.getServerById(ConfigManager.getSelectedServer())
     if(serv == null){
         content.innerHTML = ''
+        if(optionalContainer != null) optionalContainer.style.display = 'none'
         return
     }
 
@@ -900,32 +903,73 @@ async function resolveDistroModsForUI(){
         return type === Type.FabricMod || type === Type.ForgeMod || type === Type.LiteMod
     })
 
-    if(mods.length === 0){
-        content.innerHTML = ''
-        return
+    const requiredMods = []
+    const optionalMods = []
+    for(const m of mods){
+        const required = typeof m.getRequired === 'function'
+            ? m.getRequired()
+            : { value: true, def: true }
+        if(required != null && required.value === false){
+            optionalMods.push({ m, required })
+        } else {
+            requiredMods.push(m)
+        }
     }
 
-    content.innerHTML = mods.map(m => {
-        const name = m.rawModule.name || m.rawModule.id
-        let installed = false
-        try {
-            installed = fs.existsSync(m.getPath())
-        } catch (err) {
-            installed = false
-        }
-        const stateText = installed
-            ? Lang.query('ejs.settings.distroModInstalled')
-            : Lang.query('ejs.settings.distroModPending')
-        return `<div class="settingsDistroMod">
-            <span class="settingsDistroModName">${escapeModHtml(name)}</span>
-            <span class="settingsDistroModState ${installed ? 'installed' : ''}">${stateText}</span>
-        </div>`
-    }).join('')
+    function renderRows(list, withToggle){
+        return list.map((entry) => {
+            const m = entry.m || entry
+            const required = entry.required || { value: true, def: true }
+            const name = m.rawModule.name || m.rawModule.id
+            let installed = false
+            try {
+                installed = fs.existsSync(m.getPath())
+            } catch (err) {
+                installed = false
+            }
+            const stateText = installed
+                ? Lang.query('ejs.settings.distroModInstalled')
+                : Lang.query('ejs.settings.distroModPending')
+            const toggle = withToggle
+                ? `<label class="toggleSwitch">
+                    <input type="checkbox" distromod="${escapeModHtml(m.rawModule.id)}" ${ConfigManager.getDawnEnabled(required.def) ? 'checked' : ''}>
+                    <span class="toggleSwitchSlider"></span>
+                </label>`
+                : ''
+            return `<div class="settingsDistroMod">
+                <span class="settingsDistroModName">${escapeModHtml(name)}</span>
+                ${toggle}
+                <span class="settingsDistroModState ${installed ? 'installed' : ''}">${stateText}</span>
+            </div>`
+        }).join('')
+    }
+
+    content.innerHTML = renderRows(requiredMods, false)
+    const distroContainer = document.getElementById('settingsDistroModsContainer')
+    if(distroContainer != null){
+        distroContainer.style.display = requiredMods.length > 0 ? '' : 'none'
+    }
+
+    if(optionalContainer != null && optionalContent != null){
+        optionalContent.innerHTML = renderRows(optionalMods, true)
+        optionalContainer.style.display = optionalMods.length > 0 ? '' : 'none'
+    }
+}
+
+function bindDistroModsToggleSwitch(){
+    for(const el of document.querySelectorAll('[distromod]')){
+        el.addEventListener('change', () => {
+            // 현재 선택 모드는 Dawn 하나다. Dawn 설정은 기존 설정 탭과 같은 값을 쓴다.
+            ConfigManager.setDawnEnabled(el.checked)
+            ConfigManager.save()
+        })
+    }
 }
 
 
 async function prepareModsTab(){
     await runSettingsStep('distro mods', resolveDistroModsForUI)
+    bindDistroModsToggleSwitch()
     await reloadDropinMods()
 }
 
