@@ -120,10 +120,84 @@ async function isCachedSecureMod(target, metaPath, file) {
     }
 }
 
+async function downloadEncrypted(file) {
+    const target = secureModCachePath(file)
+    const part = target + '.enc.part'
+    fs.mkdirSync(path.dirname(part), { recursive: true })
+    const expected = Number(file.size) || 0
+
+    for (let attempt = 1; attempt <= 4; attempt++) {
+        let offset = 0
+        if (fs.existsSync(part)) {
+            try {
+                offset = fs.statSync(part).size
+                if (expected > 0 && offset > expected) {
+                    fs.truncateSync(part, 0)
+                    offset = 0
+                }
+            } catch (_) {
+                offset = 0
+            }
+        }
+
+        const headers = {}
+        if (offset > 0) headers.Range = `bytes=${offset}-`
+        const controller = new AbortController()
+        let idleTimer = setTimeout(() => controller.abort(), 120000)
+        let fd = null
+        try {
+            const res = await fetch(apiUrl('/secure-mods/' + encodeURIComponent(file.file) + '?v=' + encodeURIComponent(file.sha256)), {
+                headers,
+                signal: controller.signal
+            })
+            if (res.status === 416 && expected > 0 && offset >= expected) {
+                return fs.readFileSync(part)
+            }
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            if (offset > 0 && res.status === 200) {
+                offset = 0
+                fs.truncateSync(part, 0)
+            }
+            if (res.body == null) throw new Error('empty response body')
+
+            fd = fs.openSync(part, offset > 0 ? 'r+' : 'w')
+            const reader = res.body.getReader()
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                if (value != null && value.length > 0) {
+                    fs.writeSync(fd, value, 0, value.length, offset)
+                    offset += value.length
+                    clearTimeout(idleTimer)
+                    idleTimer = setTimeout(() => controller.abort(), 120000)
+                }
+            }
+            fs.closeSync(fd)
+            fd = null
+            clearTimeout(idleTimer)
+
+            if (expected > 0 && offset !== expected) {
+                throw new Error(`incomplete download ${offset}/${expected}`)
+            }
+            const digest = await hashFile(part)
+            if (digest !== file.sha256) {
+                try { fs.renameSync(part, part + '.bad-' + Date.now()) } catch (renameErr) { console.warn('[backend] bad cache rename skipped:', renameErr.message) }
+                throw new Error('sha256 mismatch')
+            }
+            return fs.readFileSync(part)
+        } catch (err) {
+            if (fd != null) { try { fs.closeSync(fd) } catch (closeErr) { console.warn('[backend] cache close skipped:', closeErr.message) } }
+            clearTimeout(idleTimer)
+            if (attempt >= 4) throw err
+            console.warn(`[backend] secure mod retry ${attempt}/4: ${file.file} (${err.message})`)
+            await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+        }
+    }
+    throw new Error('보안 모드 다운로드 실패: ' + file.file)
+}
+
 async function downloadSecureMod(file, key, target, metaPath) {
-    const encRes = await fetch(apiUrl('/secure-mods/' + encodeURIComponent(file.file) + '?v=' + encodeURIComponent(file.sha256)), { signal: AbortSignal.timeout(600000) })
-    if (!encRes.ok) throw new Error('보안 모드 다운로드 실패: ' + file.file)
-    const payload = Buffer.from(await encRes.arrayBuffer())
+    const payload = await downloadEncrypted(file)
     const digest = crypto.createHash('sha256').update(payload).digest('hex')
     if (digest !== file.sha256) {
         await reportSecurity('integrity_failed', { file: file.file, reason: 'sha256_mismatch' })
