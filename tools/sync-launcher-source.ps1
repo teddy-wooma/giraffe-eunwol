@@ -13,6 +13,9 @@ if (-not $SyncOnly) {
     if ([string]::IsNullOrWhiteSpace($Message)) {
         throw "커밋 메시지를 -Message 로 지정해 주세요."
     }
+    if ($Message -notmatch '[가-힣]') {
+        throw "커밋 메시지는 한글로 작성해 주세요."
+    }
 
     git -C $repo add -A
     if ($LASTEXITCODE -ne 0) { throw "git add 실패" }
