@@ -233,6 +233,130 @@ async function downloadSecureMod(file, key, target, metaPath) {
     return plainSha256
 }
 
+function directCachePath(file) {
+    const name = path.basename(file.jar)
+    if (!name || name === '.' || name === '..') {
+        throw new Error('직접 다운로드 파일명이 올바르지 않습니다: ' + file.jar)
+    }
+    return path.join(app.getPath('userData'), 'secure-mods', 'direct', file.sourceSha256, name)
+}
+
+async function isCachedDirect(target, metaPath, file) {
+    if (!fs.existsSync(target)) return false
+    const meta = readCacheMeta(metaPath)
+    if (meta == null || meta.direct !== true) return false
+    if (meta.version !== SECURE_MOD_CACHE_VERSION) return false
+    if (meta.sourceSha256 !== file.sourceSha256) return false
+    if (meta.file !== path.basename(file.jar)) return false
+    try {
+        const stat = fs.statSync(target)
+        if (stat.size !== meta.plainSize) return false
+        return await hashFile(target) === meta.plainSha256
+    } catch (_) {
+        return false
+    }
+}
+
+async function downloadDirectSource(file) {
+    if (typeof file.sourceUrl !== 'string' || !file.sourceUrl.startsWith('https://')) {
+        throw new Error('직접 다운로드 URL이 HTTPS가 아닙니다.')
+    }
+    const target = directCachePath(file)
+    const part = target + '.part'
+    const expected = Number(file.sourceSize) || 0
+    const expectedSha = String(file.sourceSha256 || '').toLowerCase()
+    if (!expectedSha) throw new Error('직접 다운로드 해시가 없습니다.')
+    fs.mkdirSync(path.dirname(part), { recursive: true })
+
+    for (let attempt = 1; attempt <= 4; attempt++) {
+        let offset = 0
+        if (fs.existsSync(part)) {
+            try {
+                offset = fs.statSync(part).size
+                if (expected > 0 && offset > expected) {
+                    fs.truncateSync(part, 0)
+                    offset = 0
+                }
+            } catch (_) {
+                offset = 0
+            }
+        }
+
+        if (expected > 0 && offset === expected) {
+            const digest = await hashFile(part)
+            if (digest === expectedSha) {
+                fs.mkdirSync(path.dirname(target), { recursive: true })
+                try { fs.rmSync(target, { force: true }) } catch (err) { if (err.code !== 'ENOENT') console.warn('[backend] direct target cleanup skipped:', err.message) }
+                fs.renameSync(part, target)
+                writeCacheMeta(target + '.meta.json', {
+                    version: SECURE_MOD_CACHE_VERSION,
+                    direct: true,
+                    file: path.basename(file.jar),
+                    sourceSha256: expectedSha,
+                    plainSha256: digest,
+                    plainSize: offset
+                })
+                return target
+            }
+            fs.truncateSync(part, 0)
+            offset = 0
+        }
+
+        const headers = {}
+        if (offset > 0) headers.Range = `bytes=${offset}-`
+        const controller = new AbortController()
+        let idleTimer = setTimeout(() => controller.abort(), 120000)
+        let fd = null
+        try {
+            const res = await fetch(file.sourceUrl, { headers, signal: controller.signal })
+            if (res.status === 416) throw new Error('HTTP 416')
+            if (!res.ok) throw new Error('HTTP ' + res.status)
+            if (offset > 0 && res.status === 200) {
+                offset = 0
+                fs.truncateSync(part, 0)
+            }
+            if (res.body == null) throw new Error('empty response body')
+            fd = fs.openSync(part, offset > 0 ? 'r+' : 'w')
+            const reader = res.body.getReader()
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                if (value != null && value.length > 0) {
+                    fs.writeSync(fd, value, 0, value.length, offset)
+                    offset += value.length
+                    clearTimeout(idleTimer)
+                    idleTimer = setTimeout(() => controller.abort(), 120000)
+                }
+            }
+            fs.closeSync(fd)
+            fd = null
+            clearTimeout(idleTimer)
+            if (expected > 0 && offset !== expected) throw new Error(`incomplete download ${offset}/${expected}`)
+            const digest = await hashFile(part)
+            if (digest !== expectedSha) throw new Error('sha256 mismatch')
+            fs.mkdirSync(path.dirname(target), { recursive: true })
+            try { fs.rmSync(target, { force: true }) } catch (err) { if (err.code !== 'ENOENT') console.warn('[backend] direct target cleanup skipped:', err.message) }
+            fs.renameSync(part, target)
+            writeCacheMeta(target + '.meta.json', {
+                version: SECURE_MOD_CACHE_VERSION,
+                direct: true,
+                file: path.basename(file.jar),
+                sourceSha256: expectedSha,
+                plainSha256: digest,
+                plainSize: offset
+            })
+            return target
+        } catch (err) {
+            if (fd != null) { try { fs.closeSync(fd) } catch (closeErr) { console.warn('[backend] direct cache close skipped:', closeErr.message) } }
+            clearTimeout(idleTimer)
+            if (attempt >= 4) throw err
+            console.warn(`[backend] direct source retry ${attempt}/4: ${file.jar} (${err.message})`)
+            await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+        }
+    }
+    throw new Error('직접 다운로드 실패: ' + file.jar)
+}
+
 async function ensureSecureMods() {
     await flushSecurity()
     if (state.sessionToken == null) {
@@ -264,6 +388,23 @@ async function ensureSecureMods() {
     let reused = 0
     const jars = []
     for (const file of manifest.files) {
+        if (typeof file.sourceUrl === 'string' && file.sourceSha256) {
+            const directTarget = directCachePath(file)
+            const directMeta = directTarget + '.meta.json'
+            if (await isCachedDirect(directTarget, directMeta, file)) {
+                reused++
+                jars.push(directTarget)
+                continue
+            }
+            try {
+                jars.push(await downloadDirectSource(file))
+                downloaded++
+                continue
+            } catch (err) {
+                console.warn(`[backend] direct source failed, using encrypted fallback: ${file.id || file.jar} (${err.message})`)
+            }
+        }
+
         const target = secureModCachePath(file)
         const metaPath = target + '.meta.json'
         if (await isCachedSecureMod(target, metaPath, file)) {
