@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>보안 경보 · 은월 대시보드</title>
+    <link rel="stylesheet" href="/style.css?v=20261113r">
+    <style>
+        .security-wrap { max-width: 1100px; margin: 0 auto; padding: 24px; }
+        .security-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+        .security-head h1 { font-size: 20px; margin: 0; }
+        .security-badge { background: #e5484d; color: #fff; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
+        .security-badge.zero { background: #3a3a3a; color: #aaa; }
+        .sev { font-weight: 700; }
+        .sev-high { color: #ff6b6b; }
+        .sev-warn { color: #ffc857; }
+        .sev-info { color: #8ab4f8; }
+        .ack-btn { padding: 4px 10px; }
+        .security-table td { vertical-align: top; font-size: 13px; }
+        .detail { color: #9aa0a6; font-size: 12px; word-break: break-all; max-width: 420px; }
+        .back { color: #8ab4f8; text-decoration: none; font-size: 13px; }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <span class="moon">🌙</span>
+        <div>
+            <h1>보안 경보</h1>
+            <p>변조 · 위조 · 유포 의심 이벤트</p>
+        </div>
+    </div>
+    <div class="userbox"><a class="back" href="/">← 대시보드</a></div>
+</header>
+<main class="security-wrap">
+    <div class="security-head">
+        <h1>이벤트 <span id="badge" class="security-badge zero">0</span></h1>
+        <button id="refresh" class="ghost">새로고침</button>
+    </div>
+    <table class="security-table">
+        <thead>
+        <tr><th>시각</th><th>유형</th><th>심각도</th><th>닉네임</th><th>IP</th><th>상세</th><th>처리</th></tr>
+        </thead>
+        <tbody id="body"><tr><td colspan="7" class="empty">불러오는 중…</td></tr></tbody>
+    </table>
+</main>
+<script>
+const LABELS = {
+    token_invalid: '토큰 위조/만료 의심',
+    token_mismatch: '토큰 닉네임 불일치',
+    launcher_auth_failed: '런처 인증 실패',
+    banned_access: '밴 계정 접근',
+    mod_refresh_failed: '토큰 갱신 실패',
+    legacy_token: '레거시 토큰',
+    http_scan: 'HTTP 스캔/프로빙',
+    ssh_bruteforce: 'SSH 브루트포스',
+    secure_mods_unavailable: '보안 모드 로드 실패',
+    outdated_launcher: '구버전 런처',
+    heartbeat_ip_mismatch: '하트비트 IP 불일치',
+    multi_account: '다중 계정 의심',
+    ban_evasion: '밴 우회 의심',
+    brute_force: '반복 인증 실패',
+    integrity_failed: '모드 무결성 실패',
+    distribution_suspect: '유포 의심',
+    refresh_invalid: '토큰 갱신 실패',
+    refresh_duplicate: '중복 갱신 요청',
+    token_replay: '토큰 재사용 의심',
+    session_inactive: '런처 세션 종료'
+};
+const SEV = { high: '높음', warn: '주의', info: '정보' };
+
+function fmt(ts) {
+    if (!ts) return '-';
+    try { return new Date(ts).toLocaleString('ko-KR'); } catch (_) { return ts; }
+}
+
+async function load() {
+    const res = await fetch('/api/security?limit=200', { cache: 'no-store' });
+    if (!res.ok) { document.getElementById('body').innerHTML = '<tr><td colspan="7" class="empty">권한이 없습니다.</td></tr>'; return; }
+    const data = await res.json();
+    const badge = document.getElementById('badge');
+    badge.textContent = data.badge || 0;
+    badge.classList.toggle('zero', !data.badge);
+
+    const body = document.getElementById('body');
+    if (!data.events || data.events.length === 0) {
+        body.innerHTML = '<tr><td colspan="7" class="empty">이벤트가 없습니다.</td></tr>';
+        return;
+    }
+    body.innerHTML = data.events.map((e) => {
+        let detail = {};
+        try { detail = JSON.parse(e.detail_json || '{}'); } catch (_) {}
+        const kind = LABELS[e.kind] || e.kind;
+        const sev = SEV[e.severity] || e.severity;
+        const detailText = JSON.stringify(detail);
+        const ack = e.acknowledged
+            ? '<span class="muted">확인됨</span>'
+            : `<button class="ghost ack-btn" data-id="${e.id}">확인</button>`;
+        return `<tr>
+            <td>${fmt(e.created_at)}</td>
+            <td>${kind}</td>
+            <td class="sev sev-${e.severity}">${sev}</td>
+            <td>${e.nickname || '-'}</td>
+            <td>${e.ip || '-'}</td>
+            <td class="detail">${detailText}</td>
+            <td>${ack}</td>
+        </tr>`;
+    }).join('');
+
+    body.querySelectorAll('.ack-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            await fetch('/api/security/ack', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ id: btn.dataset.id })
+            });
+            load();
+        });
+    });
+}
+
+document.getElementById('refresh').addEventListener('click', load);
+load();
+setInterval(load, 10000);
+</script>
+</body>
+</html>

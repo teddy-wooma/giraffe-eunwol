@@ -186,35 +186,12 @@ CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log(target_uuid, created_at);
 
 -- -----------------------------------------------------------------------------
--- IP 소속 캐시 (스캐너 라벨)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS ip_intel (
-    ip         TEXT PRIMARY KEY,
-    org        TEXT,
-    city       TEXT,
-    country    TEXT,
-    hosting    INTEGER NOT NULL DEFAULT 0,
-    proxy      INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL
-);
-
--- -----------------------------------------------------------------------------
--- 스캐너 차단 IP
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS blocked_ips (
-    ip         TEXT PRIMARY KEY,
-    reason     TEXT,
-    created_at TEXT NOT NULL
-);
-
--- -----------------------------------------------------------------------------
 -- 관리자 IP 매핑 (로그인 전 추정용)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS admin_ip_map (
     ip         TEXT PRIMARY KEY,
     discord_id TEXT,
     name       TEXT,
-    manual     INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
 
@@ -241,3 +218,117 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 INSERT OR IGNORE INTO schema_migrations(version, applied_at)
 VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+
+
+-- -----------------------------------------------------------------------------
+-- 귓속말 기록 (모드가 1분마다 업로드)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS whispers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nickname    TEXT NOT NULL,
+    partner     TEXT NOT NULL,
+    outgoing    INTEGER NOT NULL DEFAULT 0,
+    body        TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_whispers_nick ON whispers(nickname, at);
+CREATE INDEX IF NOT EXISTS idx_whispers_partner ON whispers(nickname, partner, at);
+
+-- -----------------------------------------------------------------------------
+-- 대시보드에서 요청한 "모드 대화 삭제" 명령 큐
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS whisper_deletes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nickname    TEXT NOT NULL,
+    partner     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    applied_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_whisper_deletes_pending ON whisper_deletes(nickname, applied_at);
+
+-- -----------------------------------------------------------------------------
+-- 대시보드에서 요청한 "개별 메시지 삭제" 명령 큐
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS whisper_message_deletes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nickname    TEXT NOT NULL,
+    partner     TEXT NOT NULL,
+    message_at  TEXT NOT NULL,
+    message_body TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    applied_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_wmd_pending ON whisper_message_deletes(nickname, applied_at);
+
+-- -----------------------------------------------------------------------------
+-- 대시보드에서 요청한 "개별 메시지 수정" 명령 큐
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS whisper_message_edits (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nickname    TEXT NOT NULL,
+    partner     TEXT NOT NULL,
+    message_at  TEXT NOT NULL,
+    old_body    TEXT NOT NULL,
+    new_body    TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    applied_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_wme_pending ON whisper_message_edits(nickname, applied_at);
+
+-- -----------------------------------------------------------------------------
+-- 단톡방 (모드 전용 그룹 채팅)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS chat_groups (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    owner       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_group_members (
+    group_id    TEXT NOT NULL,
+    nickname    TEXT NOT NULL,
+    joined_at   TEXT NOT NULL,
+    PRIMARY KEY (group_id, nickname)
+);
+
+CREATE TABLE IF NOT EXISTS chat_group_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    TEXT NOT NULL,
+    sender      TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cgm_group ON chat_group_messages(group_id, id);
+
+-- -----------------------------------------------------------------------------
+-- 런처 로그 신고
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS support_reports (
+    id               TEXT PRIMARY KEY,
+    uuid             TEXT NOT NULL,
+    nickname         TEXT,
+    launcher_version TEXT,
+    os               TEXT,
+    payload_json     TEXT NOT NULL,
+    created_at       TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_created ON support_reports(created_at);
+
+-- -----------------------------------------------------------------------------
+-- 디스코드 멤버 캐시 (닉네임 매칭용)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS discord_members (
+    discord_id   TEXT PRIMARY KEY,
+    username     TEXT,
+    display_name TEXT,
+    updated_at   TEXT NOT NULL
+);

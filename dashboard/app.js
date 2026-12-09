@@ -1,6 +1,6 @@
 'use strict'
 
-const state = { tab: 'online', me: null }
+const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false }
 
 function $(id) { return document.getElementById(id) }
 
@@ -64,7 +64,46 @@ function esc(value) {
         .replace(/>/g, '&gt;')
 }
 
+function exileInfo(lastSeen) {
+    if (!lastSeen) return null
+    const seen = Date.parse(lastSeen)
+    if (Number.isNaN(seen)) return null
+    const days = Math.max(0, Math.floor((Date.now() - seen) / 86400000))
+    const remaining = Math.max(0, 14 - days)
+    const cls = remaining <= 3 ? 'exile-red' : remaining <= 6 ? 'exile-orange' : remaining <= 9 ? 'exile-yellow' : 'exile-white'
+    const dot = remaining <= 3 ? '🔴' : remaining <= 6 ? '🟠' : remaining <= 9 ? '🟡' : '⚪'
+    return { days, remaining, cls, dot }
+}
+
+function exileCell(lastSeen) {
+    const info = exileInfo(lastSeen)
+    if (info == null) return '<span class="muted">-</span>'
+    const label = info.remaining > 0 ? `${info.remaining}일 남음` : '추방 기준 도달'
+    return `<span class="${info.cls}">${info.dot} ${label}</span>`
+}
+
 const ACTION_LABELS = {
+    security_token_invalid: '보안 · 토큰 위조 의심',
+    security_token_mismatch: '보안 · 닉네임 불일치',
+    security_launcher_auth_failed: '보안 · 런처 인증 실패',
+    security_banned_access: '보안 · 밴 계정 접근',
+    security_mod_refresh_failed: '보안 · 토큰 갱신 실패',
+    security_refresh_invalid: '보안 · 토큰 갱신 실패',
+    security_refresh_duplicate: '보안 · 중복 갱신 요청',
+    security_token_replay: '보안 · 토큰 재사용 의심',
+    security_session_inactive: '보안 · 런처 세션 종료',
+    security_legacy_token: '보안 · 레거시 토큰',
+    security_http_scan: '보안 · HTTP 스캔/프로빙',
+    security_ssh_bruteforce: '보안 · SSH 브루트포스',
+    security_secure_mods_unavailable: '보안 · 보안 모드 로드 실패',
+    security_outdated_launcher: '보안 · 구버전 런처',
+    security_heartbeat_ip_mismatch: '보안 · 하트비트 IP 불일치',
+    security_multi_account: '보안 · 다중 계정 의심',
+    security_ban_evasion: '보안 · 밴 우회 의심',
+    security_integrity_failed: '보안 · 모드 무결성 실패',
+    security_distribution_suspect: '보안 · 유포 의심',
+    security_brute_force: '보안 · 반복 인증 실패',
+    security_ack: '보안 · 확인 처리',
     user_created: '마을원 등록',
     approval_requested: '승인 요청',
     approval_approved: '승인',
@@ -87,24 +126,6 @@ const ACTION_LABELS = {
 
 function actionLabel(action) {
     return ACTION_LABELS[action] || action
-}
-
-function exileInfo(lastSeen) {
-    if (!lastSeen) return null
-    const seen = Date.parse(lastSeen)
-    if (Number.isNaN(seen)) return null
-    const days = Math.max(0, Math.floor((Date.now() - seen) / 86400000))
-    const remaining = Math.max(0, 14 - days)
-    const cls = remaining <= 3 ? 'exile-red' : remaining <= 6 ? 'exile-orange' : remaining <= 9 ? 'exile-yellow' : 'exile-white'
-    const dot = remaining <= 3 ? '🔴' : remaining <= 6 ? '🟠' : remaining <= 9 ? '🟡' : '⚪'
-    return { days, remaining, cls, dot }
-}
-
-function exileCell(lastSeen) {
-    const info = exileInfo(lastSeen)
-    if (info == null) return '<span class="muted">-</span>'
-    const label = info.remaining > 0 ? `${info.remaining}일 남음` : '추방 기준 도달'
-    return `<span class="${info.cls}">${info.dot} ${label}</span>`
 }
 
 function daysSince(iso) {
@@ -144,7 +165,7 @@ function renderAdmins(list) {
         el.innerHTML = ''
         return
     }
-    el.innerHTML = list.map((a) => `<img class="presence-avatar" src="${avatarUrl(a.discord_id, a.avatar)}" title="디스코드: ${esc(a.name)}" alt="">`).join('')
+    el.innerHTML = list.map((a) => `<img class="presence-avatar" src="${avatarUrl(a.discord_id, a.avatar)}" title="${esc(a.name)}" alt="">`).join('')
         + `<span class="presence-count">관리자 ${list.length}명</span>`
 }
 
@@ -161,7 +182,19 @@ async function loadMe() {
     const data = await api('/api/me')
     state.me = data.user
     $('meName').textContent = data.user.name
-    $('meName').title = '디스코드: ' + data.user.name
+    applyPrivateTabs(!!data.user.privateTabs)
+}
+
+function applyPrivateTabs(allowed) {
+    for (const tab of ['groups', 'whispers']) {
+        const button = document.querySelector(`.tab[data-tab="${tab}"]`)
+        if (!button) continue
+        button.classList.toggle('hidden', !allowed)
+        if (!allowed) button.remove()
+    }
+    if (!allowed && (state.tab === 'groups' || state.tab === 'whispers')) {
+        switchTab('online')
+    }
 }
 
 async function loadOverview() {
@@ -188,18 +221,37 @@ async function loadOnline() {
     $('onlineUpdated').textContent = `갱신 ${fmtTime(new Date().toISOString())}`
 
     if (!d.online.length) {
-        body.innerHTML = '<tr><td colspan="6" class="empty">현재 접속자가 없습니다.</td></tr>'
+        body.innerHTML = '<tr><td colspan="10" class="empty">현재 접속자가 없습니다.</td></tr>'
         return
     }
-    body.innerHTML = d.online.map((row) => `
+    body.innerHTML = d.online.map((row) => {
+        const hud = row.hud || {}
+        const job = hud.job || {}
+        const levelText = job.name
+            ? `${esc(job.name)} Lv.${job.level != null ? job.level : '-'} (${job.xp != null ? job.xp : 0}/${job.xpMax != null ? job.xpMax : 0})`
+            : '-'
+        const pair = (s) => s && (s.value != null || s.max != null) ? `${s.value != null ? s.value : '-'}/${s.max != null ? s.max : '-'}` : '-'
+        const stats = [
+            ['체', hud.health], ['방', hud.armor], ['허', hud.hunger], ['갈', hud.thirst]
+        ].map(([label, value]) => pair(value) !== '-' ? `${label} ${pair(value)}` : null).filter(Boolean).join(' · ')
+        const manaText = pair(hud.mana)
+        const currencyText = Array.isArray(hud.currencies) && hud.currencies.length
+            ? hud.currencies.map((c) => `${esc(c.name || c.id || '?')} ${c.amount != null ? c.amount : '-'}`).join(' · ')
+            : '-'
+        return `
         <tr class="clickable" data-uuid="${esc(row.uuid)}">
             <td>${esc(row.nickname)}</td>
             <td>${esc(row.server_address || '-')}</td>
             <td class="mono">${esc((row.dimension || '-').replace('minecraft:', ''))}</td>
             <td>${fmtDuration(row.play_seconds)}</td>
             <td>${fmtDuration(row.afk_seconds)}</td>
+            <td>${levelText}</td>
+            <td class="hud-stats">${stats || '-'}</td>
+            <td>${manaText}</td>
+            <td class="hud-currency">${currencyText}</td>
             <td>${fmtTime(row.joined_at)}</td>
-        </tr>`).join('')
+        </tr>`
+    }).join('')
 }
 
 async function loadPending() {
@@ -243,15 +295,35 @@ async function loadBanned() {
 }
 
 async function loadUsers(q = '') {
-    const d = await api(`/api/users?q=${encodeURIComponent(q)}`)
+    const d = await api('/api/users?q=' + encodeURIComponent(q))
     const body = $('usersBody')
     if (!d.users.length) {
-        body.innerHTML = '<tr><td colspan="8" class="empty">마을원이 없습니다.</td></tr>'
+        body.innerHTML = '<tr><td colspan="9" class="empty">마을원이 없습니다.</td></tr>'
         return
     }
-    body.innerHTML = d.users.map((row) => `
-        <tr>
-            <td><img class="avatar" src="https://mc-heads.net/avatar/${encodeURIComponent(row.nickname)}/32" alt="">${esc(row.nickname)}</td>
+
+    const byUuid = new Map(d.users.map((u) => [u.uuid, u]))
+    const altsByParent = new Map()
+    for (const u of d.users) {
+        if (!u.parent_uuid) continue
+        if (!byUuid.has(u.parent_uuid)) continue
+        if (!altsByParent.has(u.parent_uuid)) altsByParent.set(u.parent_uuid, [])
+        altsByParent.get(u.parent_uuid).push(u)
+    }
+
+    function rowHtml(row, isAlt) {
+        const indent = isAlt ? ' alt-row' : ''
+        const discordLabel = isAlt ? (row.parent_alt_discord || '') : (row.discord_name || '')
+        const tip = '디스코드 별명: ' + (discordLabel || '없음')
+        const firstTd = isAlt
+            ? '<td class="alt-cell" title="' + esc(tip) + '"><img class="avatar" src="https://mc-heads.net/avatar/' + encodeURIComponent(row.nickname) + '/32" alt="">' + esc(row.nickname) + '</td>'
+            : '<td title="' + esc(tip) + '"><img class="avatar" src="https://mc-heads.net/avatar/' + encodeURIComponent(row.nickname) + '/32" alt="">' + esc(row.nickname) + '</td>'
+        return `
+        <tr class="user-row${indent} clickable" data-uuid="${esc(row.uuid)}" data-nickname="${esc(row.nickname)}"
+            data-alt="${esc(row.alt_nickname || '')}" data-alt-uuid="${esc(row.alt_uuid || '')}"
+            data-parent-uuid="${esc(row.parent_uuid || '')}">
+            ${firstTd}
+            <td class="mono uuid-cell" title="${esc(row.uuid)}">${esc(row.uuid)}</td>
             <td>${statusChip(row.status)}</td>
             <td>${daysChip(row.last_seen_at)}</td>
             <td>${exileCell(row.last_seen_at)}</td>
@@ -260,32 +332,459 @@ async function loadUsers(q = '') {
             <td>${fmtTime(row.last_seen_at)}</td>
             <td>
                 ${row.status === 'banned'
-        ? `<button class="action" data-action="unban" data-uuid="${esc(row.uuid)}">해제</button>`
-        : `<button class="action danger" data-action="ban" data-uuid="${esc(row.uuid)}">밴</button>`}
+                    ? `<button class="action" data-action="unban" data-uuid="${esc(row.uuid)}">해제</button>`
+                    : `<button class="action danger" data-action="ban" data-uuid="${esc(row.uuid)}">밴</button>`}
+                ${isAlt ? `<button class="action" data-action="edit-alt-discord" data-parent="${esc(row.parent_uuid)}" data-name="${esc(row.nickname)}" data-discord="${esc(row.parent_alt_discord || '')}">수정</button>` : ''}
                 <button class="action danger" data-action="delete" data-uuid="${esc(row.uuid)}" data-name="${esc(row.nickname)}">삭제</button>
+            </td>
+        </tr>`
+    }
+
+    const rendered = new Set()
+    const html = []
+    for (const row of d.users) {
+        if (rendered.has(row.uuid)) continue
+        // 부계정은 본계정 아래에서만 렌더링한다.
+        if (row.parent_uuid && byUuid.has(row.parent_uuid)) continue
+        rendered.add(row.uuid)
+        html.push(rowHtml(row, false))
+        for (const alt of (altsByParent.get(row.uuid) || [])) {
+            if (rendered.has(alt.uuid)) continue
+            rendered.add(alt.uuid)
+            html.push(rowHtml(alt, true))
+        }
+    }
+    // 필터로 본계정이 빠진 경우 부계정만 최상위로 표시
+    for (const row of d.users) {
+        if (!rendered.has(row.uuid)) html.push(rowHtml(row, false))
+    }
+    body.innerHTML = html.join('')
+
+    body.querySelectorAll('.user-row').forEach((el) => {
+        el.addEventListener('contextmenu', (ev) => {
+            ev.preventDefault()
+            if (el.dataset.parentUuid) {
+                showAltRowMenu(ev, el.dataset.parentUuid, el.dataset.nickname)
+            } else {
+                showUserContextMenu(ev, el.dataset.uuid, el.dataset.nickname, el.dataset.alt || '')
+            }
+        })
+    })
+}
+
+function closeUserContextMenu() {
+    const old = document.getElementById('userCtxMenu')
+    if (old) old.remove()
+}
+
+function showAltRowMenu(ev, parentUuid, nickname) {
+    closeUserContextMenu()
+    const menu = document.createElement('div')
+    menu.id = 'userCtxMenu'
+    menu.className = 'ctx-menu'
+    menu.style.left = ev.clientX + 'px'
+    menu.style.top = ev.clientY + 'px'
+
+    const title = document.createElement('div')
+    title.className = 'ctx-title'
+    title.textContent = '부계정 · ' + nickname
+    menu.appendChild(title)
+
+    const remove = document.createElement('button')
+    remove.className = 'ctx-item danger'
+    remove.textContent = '부계정 연결 해제'
+    remove.addEventListener('click', async () => {
+        closeUserContextMenu()
+        if (!confirm(nickname + ' 님의 부계정 연결을 해제할까요?')) return
+        try {
+            await api('/api/users/' + encodeURIComponent(parentUuid) + '/alt', { method: 'DELETE' })
+            await loadUsers($('userSearch').value)
+        } catch (err) {
+            alert('해제 실패: ' + (err.message || err))
+        }
+    })
+    menu.appendChild(remove)
+
+    menu.addEventListener('click', (e) => e.stopPropagation())
+    menu.addEventListener('contextmenu', (e) => e.stopPropagation())
+    document.body.appendChild(menu)
+    setTimeout(() => {
+        document.addEventListener('click', closeUserContextMenu, { once: true })
+        document.addEventListener('contextmenu', closeUserContextMenu, { once: true })
+    }, 0)
+}
+
+function showUserContextMenu(ev, uuid, nickname, alt) {
+    closeUserContextMenu()
+    const menu = document.createElement('div')
+    menu.id = 'userCtxMenu'
+    menu.className = 'ctx-menu'
+    menu.style.left = ev.clientX + 'px'
+    menu.style.top = ev.clientY + 'px'
+
+    const title = document.createElement('div')
+    title.className = 'ctx-title'
+    title.textContent = nickname
+    menu.appendChild(title)
+
+    if (alt) {
+        const change = document.createElement('button')
+        change.className = 'ctx-item'
+        change.textContent = '부계정 변경'
+        change.addEventListener('click', () => showAltCandidates(menu, uuid, nickname))
+        menu.appendChild(change)
+
+        const remove = document.createElement('button')
+        remove.className = 'ctx-item danger'
+        remove.textContent = '부계정 연결 해제'
+        remove.addEventListener('click', async () => {
+            closeUserContextMenu()
+            if (!confirm(nickname + ' 님의 부계정 연결을 해제할까요?')) return
+            try {
+                await api('/api/users/' + encodeURIComponent(uuid) + '/alt', { method: 'DELETE' })
+                await loadUsers($('userSearch').value)
+            } catch (err) {
+                alert('해제 실패: ' + (err.message || err))
+            }
+        })
+        menu.appendChild(remove)
+    } else {
+        const add = document.createElement('button')
+        add.className = 'ctx-item'
+        add.textContent = '부계정 등록'
+        add.addEventListener('click', () => showAltCandidates(menu, uuid, nickname))
+        menu.appendChild(add)
+    }
+
+    menu.addEventListener('click', (e) => e.stopPropagation())
+    menu.addEventListener('contextmenu', (e) => e.stopPropagation())
+    document.body.appendChild(menu)
+    setTimeout(() => {
+        document.addEventListener('click', closeUserContextMenu, { once: true })
+        document.addEventListener('contextmenu', closeUserContextMenu, { once: true })
+    }, 0)
+}
+
+async function showAltCandidates(menu, uuid, nickname) {
+    if (!document.body.contains(menu)) document.body.appendChild(menu)
+    menu.innerHTML = ''
+    const title = document.createElement('div')
+    title.className = 'ctx-title'
+    title.textContent = nickname + ' · 부계정 선택'
+    menu.appendChild(title)
+
+    const loading = document.createElement('div')
+    loading.className = 'ctx-item'
+    loading.textContent = '불러오는 중…'
+    loading.style.color = '#8a8f98'
+    menu.appendChild(loading)
+
+    let data
+    try {
+        data = await api('/api/users/' + encodeURIComponent(uuid) + '/alt-candidates')
+    } catch (err) {
+        menu.innerHTML = ''
+        const fail = document.createElement('div')
+        fail.className = 'ctx-item'
+        fail.textContent = '목록을 불러오지 못했습니다.'
+        menu.appendChild(fail)
+        return
+    }
+
+    menu.innerHTML = ''
+    const head = document.createElement('div')
+    head.className = 'ctx-title'
+    head.textContent = nickname + ' · 부계정 선택'
+    menu.appendChild(head)
+
+    if (!data.candidates || data.candidates.length === 0) {
+        const empty = document.createElement('div')
+        empty.className = 'ctx-item'
+        empty.textContent = '등록 가능한 마을원이 없습니다.'
+        empty.style.color = '#8a8f98'
+        menu.appendChild(empty)
+        return
+    }
+
+    for (const c of data.candidates) {
+        const item = document.createElement('button')
+        item.className = 'ctx-item'
+        item.textContent = c.nickname + (c.status === 'approved' ? '' : ' (' + c.status + ')')
+        item.addEventListener('click', async () => {
+            closeUserContextMenu()
+            try {
+                await api('/api/users/' + encodeURIComponent(uuid) + '/alt', {
+                    method: 'POST',
+                    body: JSON.stringify({ alt_uuid: c.uuid })
+                })
+                await loadUsers($('userSearch').value)
+            } catch (err) {
+                alert('등록 실패: ' + (err.message || err))
+            }
+        })
+        menu.appendChild(item)
+    }
+}
+
+async function loadInactivity() {
+    const body = $('inactivityBody')
+    if (!body) return
+    try {
+        const d = await api('/api/inactivity')
+        const buckets = Array.isArray(d.buckets) ? d.buckets : []
+        if (buckets.length === 0) {
+            body.innerHTML = '<p class="muted">데이터가 없습니다.</p>'
+            return
+        }
+        const total = Array.isArray(d.users) ? d.users.length : buckets.reduce((n, b) => Math.max(n, b.count || 0), 0)
+        body.innerHTML = `<p class="muted" style="grid-column:1/-1">3일 이상 미접 ${total}명 · ${new Date().toLocaleTimeString('ko-KR')} 기준</p>` +
+            buckets.map((b) => `
+            <div class="bucket">
+                <h3>${b.days}일 이상 미접</h3>
+                <div class="count">${b.count}명</div>
+                <div class="names">${b.users && b.users.length
+            ? b.users.slice(0, 20).map((u) => `<span>${esc(u.nickname)} (${u.days}일)</span>`).join('')
+            : '<span>없음</span>'}</div>
+            </div>`).join('')
+    } catch (err) {
+        body.innerHTML = `<p class="muted">미접 데이터를 불러오지 못했습니다: ${esc(err.message)}</p>`
+    }
+}
+
+function auditFilters() {
+    const from = $('auditFromFilter').value
+    const to = $('auditToFilter').value
+    return {
+        actor: $('auditActorFilter').value.trim(),
+        action: $('auditActionFilter').value,
+        from: from ? new Date(from).toISOString() : '',
+        to: to ? new Date(to).toISOString() : '',
+        q: $('auditQueryFilter').value.trim()
+    }
+}
+
+async function loadAuditActions() {
+    const sel = $('auditActionFilter')
+    if (sel == null) return
+    try {
+        const d = await api('/api/audit/actions')
+        const current = sel.value
+        sel.innerHTML = '<option value="">전체 작업</option>' + d.actions.map((a) =>
+            `<option value="${esc(a.action)}">${esc(actionLabel(a.action))} (${a.count})</option>`).join('')
+        sel.value = current
+    } catch (_) { /* ignore */ }
+}
+
+let currentReport = null
+
+function parseReportPayload(r) {
+    try { return JSON.parse(r.payload_json || '{}') } catch (_) { return {} }
+}
+
+function reportSummaryText(r, p) {
+    const os = p.os || {}
+    const mem = p.memory || {}
+    const disk = p.disk || {}
+    const java = p.java || {}
+    const paths = p.paths || {}
+    const logs = p.logs || {}
+    const account = p.account || {}
+    const lines = []
+    lines.push('닉네임      : ' + (r.discord_name || r.nickname || account.displayName || '-'))
+    lines.push('UUID        : ' + (r.uuid || account.uuid || '-'))
+    lines.push('런처 버전   : ' + (p.launcherVersion || r.launcher_version || '-'))
+    lines.push('OS          : ' + [os.platform, os.release, os.arch].filter(Boolean).join(' / '))
+    lines.push('CPU         : ' + (os.cpu || '-') + ' (' + (os.cpuCount || '?') + ' cores)')
+    lines.push('메모리      : ' + (mem.freeGB != null ? mem.freeGB + 'GB free / ' + mem.totalGB + 'GB' : '-'))
+    lines.push('디스크      : ' + (disk.freeGB != null ? disk.freeGB + 'GB free / ' + disk.totalGB + 'GB' : '-'))
+    lines.push('Java        : ' + (java.path || '-'))
+    lines.push('  ' + String(java.version || '-').split('\n')[0])
+    lines.push('게임 경로   : ' + (paths.mainDir || '-'))
+    lines.push('보조 경로   : ' + (paths.altDir || '-'))
+    lines.push('')
+    const sections = [
+        ['런처 오류', logs.launcherErrors],
+        ['메인 로그 오류', logs.mainErrors],
+        ['보조 로그 오류', logs.altErrors],
+        ['크래시 리포트', logs.crashReport]
+    ]
+    for (const [label, value] of sections) {
+        if (value == null || String(value).trim() === '') continue
+        lines.push('=== ' + label + ' ===')
+        lines.push(String(value).trim().slice(0, 4000))
+        lines.push('')
+    }
+    return lines.join('\n')
+}
+
+async function openReport(id) {
+    const d = await api('/api/reports/' + encodeURIComponent(id))
+    const r = d.report
+    currentReport = r
+    const p = parseReportPayload(r)
+    const title = r.discord_name || r.nickname || r.uuid
+    $('reportTitle').textContent = '로그 리포트 · ' + title + ' · ' + fmtTime(r.created_at)
+    $('reportBody').textContent = reportSummaryText(r, p)
+    $('reportModal').classList.add('open')
+}
+
+function downloadReport(r) {
+    if (r == null) return
+    const p = parseReportPayload(r)
+    const os = p.os || {}
+    const mem = p.memory || {}
+    const disk = p.disk || {}
+    const java = p.java || {}
+    const paths = p.paths || {}
+    const logs = p.logs || {}
+    const md = [
+        '# 은월 로그 리포트 ' + r.id,
+        '',
+        '- 생성: ' + r.created_at,
+        '- 닉네임: ' + ((p.account && p.account.displayName) || r.nickname || '-'),
+        '- 디스코드: ' + (r.discord_name || '-'),
+        '- UUID: ' + (r.uuid || (p.account && p.account.uuid) || '-'),
+        '- 런처: ' + (p.launcherVersion || r.launcher_version || '-'),
+        '- OS: ' + [os.platform, os.release, os.arch].filter(Boolean).join(' / '),
+        '- CPU: ' + (os.cpu || '-') + ' (' + (os.cpuCount || '?') + ' cores)',
+        '- 메모리: ' + (mem.freeGB != null ? mem.freeGB + 'GB free / ' + mem.totalGB + 'GB' : '-'),
+        '- 디스크: ' + (disk.freeGB != null ? disk.freeGB + 'GB free / ' + disk.totalGB + 'GB' : '-'),
+        '- Java: ' + (java.path || '-'),
+        '- 게임 경로: ' + (paths.mainDir || '-'),
+        '- 보조 경로: ' + (paths.altDir || '-'),
+        '',
+        '## 오류 요약',
+        '',
+        '~~~text',
+        String(logs.launcherErrors || '(런처 오류 없음)').trim().slice(0, 4000),
+        '~~~',
+        '',
+        '### 메인 로그 오류',
+        '',
+        '~~~text',
+        String(logs.mainErrors || '(없음)').trim().slice(0, 6000),
+        '~~~',
+        '',
+        '### 보조 로그 오류',
+        '',
+        '~~~text',
+        String(logs.altErrors || '(없음)').trim().slice(0, 4000),
+        '~~~',
+        '',
+        '### 크래시 리포트',
+        '',
+        '~~~text',
+        String(logs.crashReport || '(없음)').trim().slice(0, 6000),
+        '~~~',
+        '',
+        '## 전체 데이터',
+        '',
+        '~~~json',
+        JSON.stringify(p, null, 2),
+        '~~~',
+        ''
+    ].join('\n')
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'eunwol-report-' + r.id + '.md'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+async function loadReports() {
+    const d = await api('/api/reports?limit=100')
+    const body = $('reportsBody')
+    if (!d.reports || d.reports.length === 0) {
+        body.innerHTML = '<tr><td colspan="5" class="empty">로그 신고가 없습니다.</td></tr>'
+        return
+    }
+    body.innerHTML = d.reports.map((r) => `
+        <tr>
+            <td>${fmtTime(r.created_at)}</td>
+            <td>${esc(r.discord_name || r.nickname || '-')}</td>
+            <td>${esc(r.launcher_version || '-')}</td>
+            <td>${esc(r.os || '-')}</td>
+            <td>
+                <button class="action" data-action="report-view" data-id="${esc(r.id)}">보기</button>
+                <button class="action" data-action="report-md" data-id="${esc(r.id)}">MD</button>
+                <button class="action danger" data-action="report-delete" data-id="${esc(r.id)}">삭제</button>
             </td>
         </tr>`).join('')
 }
 
-async function loadInactivity() {
-    const d = await api('/api/inactivity')
-    const body = $('inactivityBody')
-    if (!d.buckets || !d.buckets.length) {
-        body.innerHTML = '<p class="muted">데이터가 없습니다.</p>'
+async function loadNotices() {
+    const d = await api('/api/notices')
+    const body = $('noticesBody')
+    $('noticesUpdated').textContent = `갱신 ${fmtTime(new Date().toISOString())}`
+    if (!d.notices || d.notices.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="empty">공지 기록이 없습니다.</td></tr>'
         return
     }
-    body.innerHTML = d.buckets.map((b) => `
-        <div class="bucket">
-            <h3>${b.days}일 이상 미접</h3>
-            <div class="count">${b.count}명</div>
-            <div class="names">${b.users.length
-        ? b.users.slice(0, 20).map((u) => `<span>${esc(u.nickname)} (${u.days}일)</span>`).join('')
-        : '<span>없음</span>'}</div>
-        </div>`).join('')
+    body.innerHTML = d.notices.map((n) => `
+        <tr>
+            <td>${fmtTime(n.created_at)}</td>
+            <td>${esc(n.scope)}공지</td>
+            <td>${esc(n.nickname || n.created_by || '-')}</td>
+            <td>${esc(n.message)}</td>
+        </tr>`).join('')
+}
+
+async function loadGiraffeMods() {
+    const body = $('giraffeBody')
+    const updateBtn = $('giraffeUpdateBtn')
+    const d = await api('/api/giraffe-mods')
+    $('giraffeUpdated').textContent = '확인 ' + fmtTime(d.checkedAt)
+    if (d.syncing) {
+        if (updateBtn) updateBtn.disabled = true
+        body.innerHTML = '<tr><td colspan="4" class="empty">업데이트 확인/다운로드 진행 중…</td></tr>'
+        return
+    }
+    if (updateBtn) updateBtn.disabled = false
+    if (!d.mods || d.mods.length === 0) {
+        body.innerHTML = '<tr><td colspan="4" class="empty">모드 정보가 없습니다.</td></tr>'
+        return
+    }
+    body.innerHTML = d.mods.map((m) => `
+        <tr>
+            <td>${esc(m.name)}</td>
+            <td class="mono">${esc(m.currentVersion || '-')}</td>
+            <td class="mono">${esc(m.latestVersion || '-')}</td>
+            <td>${m.updateAvailable ? '<span class="warn">업데이트 가능</span>' : '<span class="ok">최신</span>'}</td>
+        </tr>`).join('')
+}
+
+async function runGiraffeUpdate() {
+    const button = $('giraffeUpdateBtn')
+    if (!button || button.disabled) return
+    button.disabled = true
+    button.textContent = '업데이트 중…'
+    try {
+        const d = await api('/api/admin/giraffe-sync', { method: 'POST' })
+        if (d.busy) toast('이미 업데이트가 진행 중입니다.')
+        else if (Array.isArray(d.changed) && d.changed.length > 0) toast('업데이트 완료: ' + d.changed.join(', '))
+        else toast('최신 버전입니다.')
+        await loadGiraffeMods()
+    } catch (err) {
+        toast('업데이트 실패: ' + err.message)
+    } finally {
+        button.textContent = '업데이트'
+        button.disabled = false
+    }
 }
 
 async function loadAudit() {
-    const d = await api('/api/audit?limit=200')
+    const f = auditFilters()
+    const params = new URLSearchParams({ limit: '200' })
+    if (f.actor) params.set('actor', f.actor)
+    if (f.action) params.set('action', f.action)
+    if (f.from) params.set('from', f.from)
+    if (f.to) params.set('to', f.to)
+    if (f.q) params.set('q', f.q)
+    const d = await api('/api/audit?' + params.toString())
     const body = $('auditBody')
     if (!d.audit.length) {
         body.innerHTML = '<tr><td colspan="5" class="empty">로그가 없습니다.</td></tr>'
@@ -350,6 +849,91 @@ function startLiveTicker(current) {
     liveTimer = setInterval(tick, 1000)
 }
 
+function fmtDay(value) {
+    if (!value) return '-'
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return '-'
+    return new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(date).replace(/\.\s*/g, '.').replace(/\.$/, '')
+}
+
+function fmtSpan(start, end) {
+    const from = Date.parse(start)
+    const to = end ? Date.parse(end) : Date.now()
+    if (Number.isNaN(from) || Number.isNaN(to) || to < from) return '-'
+    const minutes = Math.floor((to - from) / 60000)
+    const days = Math.floor(minutes / 1440)
+    const hours = Math.floor((minutes % 1440) / 60)
+    if (days > 0) return `${days}일 ${hours}시간`
+    if (hours > 0) return `${hours}시간 ${minutes % 60}분`
+    return `${minutes}분`
+}
+
+async function openJobDetail(uuid) {
+    const body = $('jobBody')
+    body.innerHTML = '<p class="muted">불러오는 중…</p>'
+    $('jobModal').classList.add('open')
+    try {
+        const d = await api(`/api/users/${encodeURIComponent(uuid)}/detail`)
+        const history = Array.isArray(d.jobHistory) ? d.jobHistory : []
+        const daily = Array.isArray(d.currencyDaily) ? d.currencyDaily : []
+        const html = []
+
+        if (history.length) {
+            const groups = new Map()
+            for (const row of history) {
+                if (!groups.has(row.job_name)) groups.set(row.job_name, [])
+                groups.get(row.job_name).push(row)
+            }
+            for (const [job, rows] of groups) {
+                rows.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+                html.push(`<section class="job-group"><h4>${esc(job)}</h4>`)
+                for (const row of rows) {
+                    html.push(`
+                        <div class="job-period">
+                            <span class="job-level">Lv.${row.job_level}</span>
+                            <span class="job-range">${fmtDay(row.started_at)} ~ ${row.ended_at ? fmtDay(row.ended_at) : '현재'}</span>
+                            <span class="job-duration">${fmtSpan(row.started_at, row.ended_at)}</span>
+                        </div>`)
+                }
+                html.push('</section>')
+            }
+        } else {
+            html.push('<p class="muted">직업 레벨 기록이 없습니다.</p>')
+        }
+
+        if (daily.length) {
+            const days = new Map()
+            for (const row of daily) {
+                if (!days.has(row.day)) days.set(row.day, [])
+                days.get(row.day).push(row)
+            }
+            html.push('<section class="job-group"><h4>일일 재화 득실 (KST 00시 기준)</h4>')
+            for (const [day, rows] of days) {
+                html.push(`<div class="currency-day"><h5>${esc(day)}</h5>`)
+                for (const row of rows) {
+                    const gain = Number(row.gained) || 0
+                    const spent = Number(row.spent) || 0
+                    if (gain === 0 && spent === 0) continue
+                    html.push(`
+                        <div class="currency-row">
+                            <span class="currency-name">${esc(row.currency_name || row.currency_id)}</span>
+                            ${gain > 0 ? `<span class="currency-gain">+${gain.toLocaleString()}</span>` : '<span></span>'}
+                            ${spent > 0 ? `<span class="currency-loss">-${spent.toLocaleString()}</span>` : '<span></span>'}
+                        </div>`)
+                }
+                html.push('</div>')
+            }
+            html.push('</section>')
+        }
+
+        body.innerHTML = html.join('')
+    } catch (err) {
+        body.innerHTML = `<p class="muted">불러오기 실패: ${esc(err.message)}</p>`
+    }
+}
+
 async function loadDetail() {
     if (drawerUuid == null) return
     const d = await api(`/api/users/${encodeURIComponent(drawerUuid)}/detail`)
@@ -383,6 +967,19 @@ async function loadDetail() {
         parts.push('<section class="d-section"><h3>현재 세션</h3><p class="muted">현재 게임에 접속해 있지 않습니다.</p></section>')
     }
 
+    if (d.hud && Array.isArray(d.hud.currencies) && d.hud.currencies.length > 0) {
+        parts.push(`
+            <section class="d-section">
+                <h3>현재 재화</h3>
+                ${d.hud.currencies.map((c) => `
+                    <div class="d-row">
+                        <span>${esc(c.name || c.id || '-')}</span>
+                        <span class="mono">${Number(c.amount || 0).toLocaleString()}</span>
+                    </div>`).join('')}
+                ${d.hudAt ? `<p class="muted">HUD 기준 ${fmtTime(d.hudAt)}</p>` : ''}
+            </section>`)
+    }
+
     parts.push(`
         <section class="d-section">
             <h3>최근 게임 세션</h3>
@@ -392,6 +989,16 @@ async function loadDetail() {
                     <span class="mono">${fmtDuration(s.play_seconds)} · AFK ${fmtDuration(s.afk_seconds)}</span>
                 </div>`).join('')}
         </section>`)
+
+    if (Array.isArray(d.jobLevels) && d.jobLevels.length) {
+        parts.push(`
+            <section class="d-section">
+                <h3>직업별 레벨
+                    <button class="action" data-action="job-detail" data-uuid="${esc(u.uuid)}">상세보기</button>
+                </h3>
+                ${d.jobLevels.map((j) => `<div class="d-row"><span>${esc(j.job_name)}</span><span class="mono">Lv.${j.job_level} · ${fmtDay(j.started_at)}부터</span></div>`).join('')}
+            </section>`)
+    }
 
     if (d.skills.length > 0 || d.money.length > 0) {
         parts.push(`
@@ -439,22 +1046,7 @@ async function openUser(uuid) {
     }, 5000)
 }
 
-async function loadBlocked() {
-    const d = await api('/api/blocked')
-    const body = $('blockedBody')
-    if (!d.items || !d.items.length) {
-        body.innerHTML = '<tr><td colspan="4" class="empty">차단된 IP가 없습니다.</td></tr>'
-        return
-    }
-    body.innerHTML = d.items.map((row) => `
-        <tr>
-            <td class="mono">${esc(row.ip)}</td>
-            <td>${esc(row.reason || '-')}</td>
-            <td>${fmtTime(row.created_at)}</td>
-            <td><button class="action" data-action="unblock" data-ip="${esc(row.ip)}">해제</button></td>
-        </tr>`).join('')
-}
-
+let inactivityTimer = null
 function switchTab(tab) {
     state.tab = tab
     document.querySelectorAll('.tab').forEach((el) => {
@@ -466,21 +1058,62 @@ function switchTab(tab) {
     if (tab === 'online') loadOnline().catch(() => {})
     if (tab === 'pending') loadPending().catch(() => {})
     if (tab === 'banned') loadBanned().catch(() => {})
-    if (tab === 'inactivity') loadInactivity().catch(() => {})
+    if (inactivityTimer != null) { clearInterval(inactivityTimer); inactivityTimer = null }
+    if (tab === 'inactivity') {
+        loadInactivity().catch(() => {})
+        inactivityTimer = setInterval(() => {
+            if (state.tab === 'inactivity') loadInactivity().catch(() => {})
+        }, 60000)
+    }
     if (tab === 'users') loadUsers($('userSearch').value).catch(() => {})
-    if (tab === 'audit') loadAudit().catch(() => {})
-    if (tab === 'blocked') loadBlocked().catch(() => {})
+    if (tab === 'audit') { loadAuditActions().catch(() => {}); loadAudit().catch(() => {}) }
+    if (tab === 'reports') loadReports().catch(() => {})
+    if (tab === 'notices') loadNotices().catch(() => {})
+    if (tab === 'giraffe') loadGiraffeMods().catch(() => {})
+    if (tab === 'whispers') loadWhisperPlayers().catch(() => {})
+    if (tab === 'groups') loadGroups().catch(() => {})
 }
 
 async function handleAction(button) {
     const action = button.dataset.action
     try {
-        if (action === 'unblock') {
-            const ip = button.dataset.ip
-            if (!confirm(`${ip} 차단을 해제할까요?`)) return
-            await api(`/api/blocked/${encodeURIComponent(ip)}`, { method: 'DELETE' })
-            toast('차단을 해제했습니다.')
-            await loadBlocked()
+        if (action === 'job-detail') {
+            await openJobDetail(button.dataset.uuid)
+            return
+        }
+        if (action === 'edit-alt-discord') {
+        const parent = button.dataset.parent
+        if (!parent) return
+        const current = button.dataset.discord || ''
+        const value = prompt(
+            '부계정(' + button.dataset.name + ')의 디스코드 별명을 입력하세요.\n형식: [직업]이름 - [닉네임]',
+            current
+        )
+        if (value == null) return
+        const trimmed = value.trim()
+        if (!trimmed) return
+        try {
+            await api('/api/users/' + encodeURIComponent(parent) + '/alt/discord', {
+                method: 'POST',
+                body: JSON.stringify({ nickname: trimmed })
+            })
+            await loadUsers($('userSearch').value)
+        } catch (err) {
+            alert('수정 실패: ' + (err.message || err))
+        }
+        return
+    }
+
+    if (action === 'report-view') {
+            await openReport(button.dataset.id)
+            return
+        }
+
+        if (action === 'report-delete') {
+            if (!confirm('이 로그 신고를 삭제할까요?')) return
+            await api('/api/reports/' + encodeURIComponent(button.dataset.id), { method: 'DELETE' })
+            toast('삭제했습니다.')
+            await loadReports()
             return
         }
 
@@ -595,7 +1228,22 @@ $('logoutBtn').addEventListener('click', async () => {
 })
 
 $('auditRefresh').addEventListener('click', () => loadAudit().catch(() => {}))
+    $('auditSearchButton').addEventListener('click', () => loadAudit().catch(() => {}))
+    $('auditResetButton').addEventListener('click', () => {
+        $('auditActorFilter').value = ''
+        $('auditActionFilter').value = ''
+        $('auditFromFilter').value = ''
+        $('auditToFilter').value = ''
+        $('auditQueryFilter').value = ''
+        loadAudit().catch(() => {})
+    })
+    for(const id of ['auditActorFilter', 'auditQueryFilter']) {
+        $(id).addEventListener('keydown', (e) => {
+            if(e.key === 'Enter') loadAudit().catch(() => {})
+        })
+    }
 $('inactivityRefresh').addEventListener('click', () => loadInactivity().catch(() => {}))
+$('gLoadMore').addEventListener('click', () => loadMoreGroupMessages().catch((err) => toast('이전 메시지 불러오기 실패: ' + err.message)))
 
 let searchTimer = null
 $('userSearch').addEventListener('input', (event) => {
@@ -624,3 +1272,571 @@ setInterval(() => {
     if (state.tab === 'online') loadOnline().catch(() => {})
     if (state.tab === 'pending') loadPending().catch(() => {})
 }, 5000)
+
+// ---------------------------------------------------------------- 귓속말
+state.wPlayer = ''
+state.wPartner = ''
+
+async function loadWhisperPlayers() {
+    const data = await api('/api/whispers')
+    const players = data.players || []
+    const list = $('wList')
+    $('wSideHead').textContent = '마을원 (' + players.length + ')'
+    if (players.length === 0) {
+        list.innerHTML = '<p class="muted pad">아직 기록이 없습니다.</p>'
+        return
+    }
+    list.innerHTML = players.map((p) => `
+        <button class="w-item" data-player="${esc(p.nickname)}" data-display="${esc(p.display || p.nickname)}" title="우클릭: 표시 이름 변경">
+            <span class="w-name">${esc(p.display || p.nickname)}${p.renamed ? ' ✎' : ''}</span>
+            <span class="w-meta">${p.total}건 · ${fmtTime(p.last_at)}</span>
+        </button>`).join('')
+    list.querySelectorAll('[data-player]').forEach((el) => {
+        el.addEventListener('click', () => openWhisperPlayer(el.dataset.player))
+        el.addEventListener('contextmenu', (event) => {
+            event.preventDefault()
+            renameWhisperPlayer(el.dataset.player, el.dataset.display || '')
+        })
+    })
+}
+
+async function renameWhisperPlayer(nickname, current) {
+    const input = window.prompt('이 마을원의 표시 이름을 입력하세요.\n(비우고 확인하면 원래 이름으로 돌아갑니다)', current || '')
+    if (input == null) return
+    const name = input.trim()
+    try {
+        await api('/api/display-names', { method: 'POST', body: JSON.stringify({ nickname, name }) })
+        toast(name ? '표시 이름을 변경했습니다.' : '표시 이름을 초기화했습니다.')
+        await loadWhisperPlayers()
+    } catch (err) {
+        toast('변경 실패: ' + err.message)
+    }
+}
+
+async function openWhisperPlayer(nick) {
+    state.wPlayer = nick
+    state.wPartner = ''
+    const data = await api('/api/whispers?player=' + encodeURIComponent(nick))
+    const partners = data.partners || []
+    const list = $('wList')
+    state.wDisplay = data.display || nick
+    $('wSideHead').innerHTML = `<button class="ghost w-back" id="wBack">← 마을원</button> <strong>${esc(state.wDisplay)}</strong>`
+    $('wBack').addEventListener('click', () => {
+        state.wPlayer = ''
+        state.wPartner = ''
+        loadWhisperPlayers().catch(() => {})
+    })
+    list.innerHTML = partners.map((p) => `
+        <button class="w-item ${state.wPartner === p.partner ? 'active' : ''}" data-partner="${esc(p.partner)}">
+            <span class="w-name">${esc(p.partner)}</span>
+            <span class="w-meta">${p.total}건 · ${fmtTime(p.last_at)}</span>
+        </button>`).join('')
+    list.querySelectorAll('[data-partner]').forEach((el) => {
+        el.addEventListener('click', () => openWhisperPartner(el.dataset.partner))
+    })
+    $('wChatHead').textContent = (data.display || nick) + ' · 귓속말 대상 선택'
+    $('wDelete').classList.add('hidden')
+    $('wMessages').innerHTML = ''
+    if (partners.length === 1) openWhisperPartner(partners[0].partner)
+}
+
+async function openWhisperPartner(partner) {
+    state.wPartner = partner
+    document.querySelectorAll('#wList .w-item').forEach((el) => {
+        el.classList.toggle('active', el.dataset.partner === partner)
+    })
+    const data = await api('/api/whispers?player=' + encodeURIComponent(state.wPlayer)
+        + '&partner=' + encodeURIComponent(partner))
+    $('wChatHead').textContent = state.wDisplay || state.wPlayer
+    const rows = (data.messages || []).map((m) => `
+        <div class="w-row ${m.outgoing ? 'out' : 'in'}">
+            <div class="w-bubble">${renderMessage(m.text)}</div>
+            <div class="w-time">${fmtTime(m.at)}</div>
+        </div>`).join('')
+    $('wMessages').innerHTML = rows || '<p class="muted pad">대화가 없습니다.</p>'
+    $('wMessages').scrollTop = $('wMessages').scrollHeight
+}
+
+function refreshWhispers() {
+    if (state.tab !== 'whispers') return
+    if (state.wPlayer && state.wPartner) openWhisperPartner(state.wPartner).catch(() => {})
+    else if (state.wPlayer) openWhisperPlayer(state.wPlayer).catch(() => {})
+    else loadWhisperPlayers().catch(() => {})
+}
+
+setInterval(refreshWhispers, 5000)
+
+state.gGroup = ''
+
+async function loadGroups() {
+    const data = await api('/api/groups')
+    const groups = data.groups || []
+    const list = $('gList')
+    if (!list) return
+    $('gSideHead').textContent = '단톡방 (' + groups.length + ')'
+    if (groups.length === 0) {
+        list.innerHTML = '<p class="muted pad">아직 단톡방이 없습니다.</p>'
+        $('gMessages').innerHTML = ''
+        $('gChatHead').textContent = '방을 선택하세요'
+        return
+    }
+    list.innerHTML = groups.map((g) => `
+        <button class="w-item ${state.gGroup === g.id ? 'active' : ''}" data-group="${esc(g.id)}" data-deletable="${g.deletable ? '1' : '0'}" data-members="${g.members}" data-name="${esc(g.name)}">
+            <span class="w-name">${esc(g.name)}</span>
+            <span class="w-meta">방장 ${esc(g.owner)} · ${g.members}명 · ${fmtTime(g.last_at)}</span>
+            <span class="w-meta">${esc((g.last_sender === 'system' ? '' : (g.last_sender || '') + ': ') + (g.last_body || ''))}</span>
+        </button>`).join('')
+    list.querySelectorAll('[data-group]').forEach((el) => {
+        el.addEventListener('click', () => openGroup(el.dataset.group))
+        el.addEventListener('contextmenu', (ev) => {
+            ev.preventDefault()
+            showGroupContextMenu(ev, el.dataset.group, el.dataset.name || '', el.dataset.deletable === '1', Number(el.dataset.members || 0))
+        })
+    })
+    const activeExists = groups.some((g) => g.id === state.gGroup)
+    if (!activeExists) {
+        state.gGroup = groups.length > 0 ? groups[0].id : ''
+        if (state.gGroup) await openGroup(state.gGroup, true)
+        else {
+            state.gMessages = []
+            state.gHasMore = false
+            state.gOldestId = null
+            $('gMessages').innerHTML = ''
+            $('gChatHead').textContent = '방을 선택하세요'
+            $('gLoadMore').hidden = true
+        }
+    } else {
+        await refreshGroupMessages(state.gGroup)
+    }
+}
+
+function groupMessageRow(m) {
+    if (m.sender === 'system') {
+        return `<div class="w-row"><div class="w-bubble muted">${renderMessage(m.body)}</div><div class="w-time">${fmtTime(m.at)}</div></div>`
+    }
+    return `<div class="w-row"><div class="w-bubble"><strong>${esc(m.sender || '')}</strong><br>${renderMessage(m.body)}</div><div class="w-time">${fmtTime(m.at)}</div></div>`
+}
+
+function renderGroupMessages(scrollMode) {
+    const box = $('gMessages')
+    const wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+    const oldHeight = box.scrollHeight
+    const oldTop = box.scrollTop
+    box.innerHTML = state.gMessages.length
+        ? state.gMessages.map(groupMessageRow).join('')
+        : '<p class="muted pad">메시지가 없습니다.</p>'
+    $('gLoadMore').hidden = !state.gHasMore
+    if (scrollMode === 'bottom' || (scrollMode === 'auto' && wasAtBottom)) {
+        box.scrollTop = box.scrollHeight
+    } else if (scrollMode === 'preserve') {
+        // 위쪽에 이전 메시지를 붙였을 때 보던 위치를 유지한다.
+        box.scrollTop = oldTop + (box.scrollHeight - oldHeight)
+    } else {
+        box.scrollTop = oldTop
+    }
+}
+
+function mergeGroupMessages(messages, append) {
+    const map = new Map(state.gMessages.map((m) => [m.id, m]))
+    for (const m of messages) map.set(m.id, m)
+    const merged = [...map.values()].sort((a, b) => a.id - b.id)
+    state.gMessages = merged
+    state.gOldestId = merged.length ? merged[0].id : null
+}
+
+async function loadGroupMessages(id, reset) {
+    if (state.gLoading) return
+    state.gLoading = true
+    try {
+        const data = await api('/api/groups/messages?group_id=' + encodeURIComponent(id))
+        if (state.gGroup !== id) return
+        const group = data.group
+        const memberNames = (data.members || []).map((m) => m.nickname).join(', ')
+        $('gChatHead').textContent = group
+            ? `${group.name} · 방장 ${group.ownerDisplay || group.owner} · 멤버 ${(data.members || []).length}명 (${memberNames})`
+            : '단톡방'
+        if (reset) {
+            state.gMessages = []
+            mergeGroupMessages(data.messages || [], false)
+            state.gHasMore = data.hasMore === true
+        } else {
+            mergeGroupMessages(data.messages || [], true)
+        }
+        renderGroupMessages(reset ? 'bottom' : 'auto')
+    } finally {
+        state.gLoading = false
+    }
+}
+
+async function openGroup(id, reset = true) {
+    const changed = state.gGroup !== id
+    state.gGroup = id
+    document.querySelectorAll('#gList .w-item').forEach((el) => {
+        el.classList.toggle('active', el.dataset.group === id)
+    })
+    if (changed || reset) {
+        state.gMessages = []
+        state.gHasMore = false
+        state.gOldestId = null
+    }
+    await loadGroupMessages(id, true)
+}
+
+async function refreshGroupMessages(id) {
+    await loadGroupMessages(id, false)
+}
+
+async function loadMoreGroupMessages() {
+    if (!state.gGroup || !state.gHasMore || state.gLoading) return
+    state.gLoading = true
+    try {
+        const data = await api('/api/groups/messages?group_id=' + encodeURIComponent(state.gGroup)
+            + '&before=' + encodeURIComponent(state.gOldestId || ''))
+        mergeGroupMessages(data.messages || [], true)
+        state.gHasMore = data.hasMore === true
+        renderGroupMessages('preserve')
+    } finally {
+        state.gLoading = false
+    }
+}
+
+function closeGroupContextMenu() {
+    const old = document.getElementById('groupCtxMenu')
+    if (old) old.remove()
+}
+
+function showGroupContextMenu(ev, groupId, groupName, deletable, members) {
+    closeGroupContextMenu()
+    const menu = document.createElement('div')
+    menu.id = 'groupCtxMenu'
+    menu.className = 'ctx-menu'
+    menu.style.left = ev.clientX + 'px'
+    menu.style.top = ev.clientY + 'px'
+
+    async function deleteGroup(force) {
+        closeGroupContextMenu()
+        const label = force ? '강제 삭제' : '삭제'
+        const extra = force ? '\n참여자가 있는 방도 서버에서 완전히 삭제됩니다.' : ''
+        if (!confirm('"' + groupName + '" 단톡방을 ' + label + '할까요?\n메시지와 참여 정보도 함께 삭제됩니다.' + extra)) return
+        try {
+            const qs = force ? '?force=1' : ''
+            await api('/api/groups/' + encodeURIComponent(groupId) + qs, { method: 'DELETE' })
+            if (state.gGroup === groupId) state.gGroup = null
+            await loadGroups()
+        } catch (err) {
+            alert('삭제 실패: ' + (err.message || err))
+        }
+    }
+
+    if (!deletable) {
+        const reason = document.createElement('button')
+        reason.className = 'ctx-item'
+        reason.textContent = '삭제 불가 · 참여자 ' + members + '명'
+        reason.disabled = true
+        menu.appendChild(reason)
+
+        const forceItem = document.createElement('button')
+        forceItem.className = 'ctx-item danger'
+        forceItem.textContent = '강제 삭제 (관리자)'
+        forceItem.addEventListener('click', () => deleteGroup(true))
+        menu.appendChild(forceItem)
+    } else {
+        const item = document.createElement('button')
+        item.className = 'ctx-item danger'
+        item.textContent = '단톡방 삭제'
+        item.addEventListener('click', () => deleteGroup(false))
+        menu.appendChild(item)
+    }
+
+    document.body.appendChild(menu)
+    setTimeout(() => {
+        document.addEventListener('click', closeGroupContextMenu, { once: true })
+        document.addEventListener('contextmenu', closeGroupContextMenu, { once: true })
+    }, 0)
+}
+
+function refreshGroups() {
+    if (state.tab !== 'groups') return
+    loadGroups().catch(() => {})
+}
+
+setInterval(refreshGroups, 5000)
+
+
+// ---------------------------------------------------------------- 이모티콘
+let emoteMap = null
+
+async function loadEmotes() {
+    try {
+        const res = await fetch('/emotes/manifest.json', { credentials: 'same-origin' })
+        if (!res.ok) return
+        const data = await res.json()
+        emoteMap = data.emotes || {}
+    } catch (err) {
+        emoteMap = null
+    }
+}
+
+function renderMessage(text) {
+    const raw = String(text == null ? '' : text)
+    const imageUrls = raw.match(/https:\/\/eunwol\.duckdns\.org\/images\/[a-f0-9]+\.(?:png|jpe?g|gif|webp)/gi) || []
+    if (imageUrls.length > 0 && raw.trim() === imageUrls[0]) {
+        const src = imageUrls[0]
+        return `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer"><img class="chat-image" src="${esc(src)}" loading="lazy" referrerpolicy="no-referrer" alt="이미지"></a>`
+    }
+    let out = esc(text)
+    for (const src of imageUrls) {
+        const tag = `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer"><img class="chat-image" src="${esc(src)}" loading="lazy" referrerpolicy="no-referrer" alt="이미지"></a>`
+        out = out.split(esc(src)).join(tag)
+    }
+    if (!emoteMap) return out
+    const tokens = Object.keys(emoteMap).sort((a, b) => b.length - a.length)
+    for (const token of tokens) {
+        if (!out.includes(token)) continue
+        const info = emoteMap[token]
+        out = out.split(token).join(`<img class="emote" src="${esc(info.src)}" alt="${esc(info.name)}" title="${esc(info.name)}">`)
+    }
+    return out
+}
+
+loadEmotes()
+
+// ---------------------------------------------------------------- 좌우 크기 조절
+function initWhisperSplitter() {
+    const split = $('wSplit')
+    const side = document.querySelector('#panel-whispers .w-side')
+    const layout = document.querySelector('#panel-whispers .w-layout')
+    if (!split || !side || !layout) return
+    const saved = localStorage.getItem('eunwolWhisperSideWidth')
+    if (saved) side.style.flexBasis = side.style.width = saved + 'px'
+    let dragging = false
+
+    const onMove = (event) => {
+        if (!dragging) return
+        const rect = layout.getBoundingClientRect()
+        const min = 160
+        const max = Math.max(min + 40, rect.width - 220)
+        const width = Math.max(min, Math.min(max, event.clientX - rect.left))
+        side.style.flexBasis = side.style.width = width + 'px'
+    }
+    const onUp = () => {
+        if (!dragging) return
+        dragging = false
+        split.classList.remove('dragging')
+        localStorage.setItem('eunwolWhisperSideWidth', String(Math.round(side.getBoundingClientRect().width)))
+        document.removeEventListener('mousemove', onMove)
+        document.removeEventListener('mouseup', onUp)
+    }
+    split.addEventListener('mousedown', (event) => {
+        event.preventDefault()
+        dragging = true
+        split.classList.add('dragging')
+        document.addEventListener('mousemove', onMove)
+        document.addEventListener('mouseup', onUp)
+    })
+}
+
+initWhisperSplitter()
+
+async function requestWhisperDelete() {
+    if (!state.wPlayer || !state.wPartner) return
+    if (!confirm(`${state.wPartner} 와(과)의 대화를\n대상 유저의 모드에서 삭제할까요?\n(VM 기록은 그대로 보존됩니다)`)) return
+    try {
+        await api('/api/whispers/delete', {
+            method: 'POST',
+            body: JSON.stringify({ nickname: state.wPlayer, partner: state.wPartner })
+        })
+        toast('삭제 명령을 등록했습니다. 대상 유저가 접속하면 적용됩니다.')
+    } catch (err) {
+        toast('삭제 요청 실패: ' + err.message)
+    }
+}
+
+// ---------------------------------------------------------------- 삭제(휴지통/우클릭)
+async function deleteWhisperTarget(partner) {
+    if (!state.wPlayer || !partner) return
+    if (!confirm(partner + ' 와(과)의 귓속말을 모두 삭제할까요?\n(대시보드 기록 + 모드 대화도 삭제됩니다)')) return
+    try {
+        const res = await api('/api/whispers/target', {
+            method: 'DELETE',
+            body: JSON.stringify({ nickname: state.wPlayer, partner })
+        })
+        toast((res.deleted || 0) + '건 삭제했습니다.')
+        if (state.wPartner === partner) {
+            state.wPartner = ''
+            $('wChatHead').textContent = '귓속말 대상 선택'
+            $('wMessages').innerHTML = ''
+            $('wDelete').classList.add('hidden')
+        }
+        openWhisperPlayer(state.wPlayer).catch(() => {})
+    } catch (err) {
+        toast('삭제 실패: ' + err.message)
+    }
+}
+
+function decoratePartnerList() {
+    document.querySelectorAll('#wList .w-item').forEach((item) => {
+        if (item.querySelector('.w-trash')) return
+        const partner = item.dataset.partner
+        if (!partner) return
+        const trash = document.createElement('span')
+        trash.className = 'w-trash'
+        trash.textContent = '🗑'
+        trash.title = '이 대상과의 모든 귓속말 삭제'
+        trash.addEventListener('click', (event) => {
+            event.stopPropagation()
+            deleteWhisperTarget(partner)
+        })
+        item.appendChild(trash)
+    })
+}
+
+// 좌측 목록이 다시 그려질 때마다 휴지통을 붙인다
+const wListEl = $('wList')
+if (wListEl && window.MutationObserver) {
+    new MutationObserver(() => decoratePartnerList()).observe(wListEl, { childList: true })
+    decoratePartnerList()
+}
+
+// 우측 대화: 기존 구현을 덮어써서 메시지 id를 기억하고 우클릭 메뉴를 붙인다
+async function openWhisperPartner(partner) {
+    state.wPartner = partner
+    document.querySelectorAll('#wList .w-item').forEach((el) => {
+        el.classList.toggle('active', el.dataset.partner === partner)
+    })
+    const data = await api('/api/whispers?player=' + encodeURIComponent(state.wPlayer)
+        + '&partner=' + encodeURIComponent(partner))
+    state.wMessages = data.messages || []
+    const head = (state.wDisplay || state.wPlayer) + ' ↔ ' + partner
+    $('wChatHead').textContent = head
+    const delBtn = $('wDelete')
+    delBtn.classList.remove('hidden')
+    delBtn.onclick = () => deleteWhisperTarget(partner)
+    const rows = (state.wMessages || []).map((m) => `
+        <div class="w-row ${m.outgoing ? 'out' : 'in'}" data-msg-id="${m.id}">
+            <div class="w-bubble">${renderMessage(m.text)}</div>
+            <div class="w-time">${fmtTime(m.at)}</div>
+            <span class="w-msg-del" data-msg-del="${m.id}" title="이 메시지 삭제">🗑</span>
+        </div>`).join('')
+    $('wMessages').innerHTML = rows || '<p class="muted pad">대화가 없습니다.</p>'
+    $('wMessages').scrollTop = $('wMessages').scrollHeight
+    decoratePartnerList()
+}
+
+
+async function deleteWhisperMessage(id) {
+    if (!id) return
+    if (!confirm('이 메시지를 삭제할까요?\n(대시보드 기록에서 삭제됩니다)')) return
+    try {
+        await api('/api/whispers/message', { method: 'DELETE', body: JSON.stringify({ id }) })
+        const row = document.querySelector('[data-msg-id="' + id + '"]')
+        if (row) row.remove()
+        state.wMessages = (state.wMessages || []).filter((m) => m.id !== id)
+        toast('메시지를 삭제했습니다.')
+    } catch (err) {
+        toast('삭제 실패: ' + err.message)
+    }
+}
+
+let menuMsgId = null
+
+function setupMessageMenu() {
+    const list = $('wMessages')
+    const menu = $('wMenu')
+    if (!list || !menu) return
+    list.addEventListener('contextmenu', (event) => {
+        const row = event.target.closest('.w-row')
+        if (!row) return
+        const id = Number(row.dataset.msgId)
+        if (!id) return
+        event.preventDefault()
+        menuMsgId = id
+        menu.classList.remove('hidden')
+        menu.style.left = Math.min(window.innerWidth - 170, event.clientX) + 'px'
+        menu.style.top = Math.min(window.innerHeight - 60, event.clientY) + 'px'
+    })
+    document.addEventListener('click', (event) => {
+        if (event.target.closest('#wMenu')) return
+        menu.classList.add('hidden')
+    })
+    list.addEventListener('click', async (event) => {
+        const btn = event.target.closest('[data-msg-del]')
+        if (!btn) return
+        event.stopPropagation()
+        await deleteWhisperMessage(Number(btn.dataset.msgDel))
+    })
+    $('wMenuEdit').addEventListener('click', async () => {
+        if (!menuMsgId) return
+        const id = menuMsgId
+        menu.classList.add('hidden')
+        const msg = (state.wMessages || []).find((m) => m.id === id)
+        const current = msg ? msg.text : ''
+        const next = prompt('수정할 내용을 입력하세요', current)
+        if (next == null) return
+        const text = next.trim()
+        if (!text || text === current) return
+        try {
+            await api('/api/whispers/message/edit', { method: 'POST', body: JSON.stringify({ id: Number(id), text }) })
+            if (msg) msg.text = text
+            const row = document.querySelector('[data-msg-id="' + id + '"] .w-bubble')
+            if (row) row.innerHTML = renderMessage(text)
+            toast('수정했습니다. 대상 유저 모드에도 반영됩니다.')
+        } catch (err) {
+            toast('수정 실패: ' + err.message)
+        }
+        menuMsgId = null
+    })
+    $('wMenuDelete').addEventListener('click', async () => {
+        if (!menuMsgId) return
+        const id = menuMsgId
+        menuMsgId = null
+        menu.classList.add('hidden')
+        try {
+            await api('/api/whispers/message', { method: 'DELETE', body: JSON.stringify({ id: Number(id) }) })
+            const row = document.querySelector('[data-msg-id="' + id + '"]')
+            if (row) row.remove()
+            state.wMessages = (state.wMessages || []).filter((m) => m.id !== id)
+            toast('메시지를 삭제했습니다.')
+        } catch (err) {
+            toast('삭제 실패: ' + err.message)
+        }
+    })
+}
+
+setupMessageMenu()
+
+
+const jobCloseBtn = document.getElementById('jobClose')
+if (jobCloseBtn) jobCloseBtn.addEventListener('click', () => document.getElementById('jobModal').classList.remove('open'))
+const reportCloseBtn = document.getElementById('reportClose')
+if (reportCloseBtn) reportCloseBtn.addEventListener('click', () => document.getElementById('reportModal').classList.remove('open'))
+const reportDownloadBtn = document.getElementById('reportDownload')
+if (reportDownloadBtn) reportDownloadBtn.addEventListener('click', () => downloadReport(currentReport))
+
+const giraffeSyncBtn = document.getElementById('giraffeSyncBtn')
+if (giraffeSyncBtn) {
+    giraffeSyncBtn.addEventListener('click', async () => {
+        const label = giraffeSyncBtn.textContent
+        giraffeSyncBtn.disabled = true
+        giraffeSyncBtn.textContent = '확인 중…'
+        try {
+            const d = await api('/api/admin/giraffe-sync', { method: 'POST' })
+            if (d.busy) toast('이미 업데이트 확인이 진행 중입니다.')
+            else if (Array.isArray(d.changed) && d.changed.length > 0) toast('기린 모드 업데이트 완료: ' + d.changed.join(', '))
+            else toast('최신 버전입니다. 업데이트 없음')
+        } catch (err) {
+            toast('업데이트 확인 실패: ' + err.message)
+        } finally {
+            giraffeSyncBtn.disabled = false
+            giraffeSyncBtn.textContent = label
+        }
+    })
+}
+
+const noticesRefreshBtn = document.getElementById('noticesRefresh')
+if (noticesRefreshBtn) noticesRefreshBtn.addEventListener('click', () => loadNotices().catch(() => {}))
+
+const giraffeRefreshBtn = document.getElementById('giraffeRefresh')
+if (giraffeRefreshBtn) giraffeRefreshBtn.addEventListener('click', () => loadGiraffeMods().catch(() => {}))
+const giraffeUpdateBtn = document.getElementById('giraffeUpdateBtn')
+if (giraffeUpdateBtn) giraffeUpdateBtn.addEventListener('click', () => runGiraffeUpdate())

@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
+const { execFile } = require('node:child_process')
 const jwt = require('./jwt')
 const { computeInactivity } = require('./inactivity')
 
@@ -16,6 +17,7 @@ const MIME = {
     '.js': 'application/javascript; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.png': 'image/png',
+    '.json': 'application/json; charset=utf-8',
     '.ico': 'image/x-icon'
 }
 
@@ -53,66 +55,8 @@ function isSecure(req) {
 
 const recentLogs = new Map()
 
-const SCANNER_LABELS = {
-    '146.70.': 'M247 Europe · 스위스',
-    '194.127.': 'Owl Limited · 일본 오사카',
-    '5.78.': 'Hetzner · 미국 오리건',
-    '209.38.': 'DigitalOcean · 독일',
-    '141.51.': 'DFN · 독일',
-    '172.241.': 'Leaseweb · 미국',
-    '152.228.': 'OVH · 프랑스',
-    '57.129.': 'OVH · 영국',
-    '18.136.': 'Amazon AWS · 싱가포르',
-    '34.154.': 'Google Cloud · 이탈리아',
-    '35.237.': 'Google Cloud · 미국',
-    '8.35.': 'Google Cloud · 미국',
-    '45.32.': 'Vultr · 일본',
-    '103.4.': 'M247 · 미국',
-    '107.174.': 'HostPapa · 미국',
-    '47.88.': 'Alibaba Cloud · 미국 LA',
-    '47.89.': 'Alibaba Cloud · 미국 LA',
-    '47.254.': 'Alibaba Cloud · 미국 LA'
-}
-
-async function resolveOrg(db, ip) {
-    if (!ip) return null
-
-    const cached = db.prepare('SELECT * FROM ip_intel WHERE ip = ?').get(ip)
-    if (cached != null) {
-        const age = Date.now() - Date.parse(cached.updated_at)
-        if (!Number.isNaN(age) && age < 30 * 86400000) return cached
-    }
-
-    try {
-        const res = await fetch('http://ip-api.com/json/' + ip + '?fields=status,country,city,org,as,hosting,proxy', {
-            signal: AbortSignal.timeout(1500)
-        })
-        const data = await res.json()
-        if (data.status === 'success') {
-            const record = {
-                ip,
-                org: data.org || data.as || null,
-                city: data.city || null,
-                country: data.country || null,
-                hosting: data.hosting ? 1 : 0,
-                proxy: data.proxy ? 1 : 0
-            }
-            db.prepare(
-                'INSERT OR REPLACE INTO ip_intel (ip, org, city, country, hosting, proxy, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-            ).run(ip, record.org, record.city, record.country, record.hosting, record.proxy, new Date().toISOString())
-            return record
-        }
-    } catch (_) {
-        // 조회 실패 시 무시
-    }
-    return null
-}
-
 function createDashboard({ db, config }) {
     const secret = config.dashboardSecret || config.jwtSecret
-    const scannerPrefixes = (config.scannerPrefixes && config.scannerPrefixes.length
-        ? config.scannerPrefixes
-        : ['146.70.', '194.127.', '5.78.'])
 
     function readBody(req, limit = 1024 * 512) {
         return new Promise((resolve, reject) => {
@@ -174,52 +118,11 @@ function createDashboard({ db, config }) {
         ).run(actor || null, action, targetUuid || null, payload == null ? null : JSON.stringify(payload), new Date().toISOString())
     }
 
-    function isBlockedIp(ip) {
-        if (!ip) return false
-        return db.prepare('SELECT 1 FROM blocked_ips WHERE ip = ?').get(ip) != null
-    }
-
-    function blockIp(ip, reason) {
-        if (!ip) return
-        const result = db.prepare('INSERT OR IGNORE INTO blocked_ips (ip, reason, created_at) VALUES (?, ?, ?)')
-            .run(ip, reason || 'scanner', new Date().toISOString())
-        if (result.changes > 0) {
-            audit('은월 코어', 'ip_blocked', null, { ip, reason: reason || 'scanner' })
-        }
-    }
-
-    function looksLikeScanner(req, ip) {
-        if (ip) {
-            for (const prefix of Object.keys(SCANNER_LABELS)) {
-                if (ip.startsWith(prefix)) return '스캐너 (' + SCANNER_LABELS[prefix] + ')'
-            }
-            if (scannerPrefixes.some((prefix) => ip.startsWith(prefix))) {
-                return '스캐너 (추정)'
-            }
-        }
-        const ua = String(req.headers['user-agent'] || '')
-        const lower = ua.toLowerCase()
-        if (lower === '') return '스캐너 (추정)'
-        if (lower.includes('googlebot')) return '스캐너 (구글 크롤러)'
-        if (lower.includes('bingbot')) return '스캐너 (빙 크롤러)'
-        if (lower.includes('yandex')) return '스캐너 (얀덱스)'
-        if (/(bot|crawler|spider|python|curl|wget|httpx|java\/|okhttp|go-http|censys|headless|phantom|selenium|scrapy|zgrab|nexus 5 build\/mra58n)/.test(lower)) {
-            return '스캐너 (추정)'
-        }
-        // 로그인 페이지로 직접 이동(우리 페이지를 거치지 않음) → 스캐너 가능성
-        if (req.url && req.url.startsWith('/auth/discord') && !req.headers.referer) {
-            return '스캐너 (추정)'
-        }
-        return null
-    }
-
     function rememberAdminIp(ip, me) {
         if (!ip || !me || !me.sub) return
         db.prepare(
             `INSERT INTO admin_ip_map (ip, discord_id, name, updated_at) VALUES (?, ?, ?, ?)
-             ON CONFLICT(ip) DO UPDATE SET discord_id = excluded.discord_id,
-                 name = CASE WHEN admin_ip_map.manual = 1 THEN admin_ip_map.name ELSE excluded.name END,
-                 updated_at = excluded.updated_at`
+             ON CONFLICT(ip) DO UPDATE SET discord_id = excluded.discord_id, name = excluded.name, updated_at = excluded.updated_at`
         ).run(ip, me.sub, me.name || me.sub, new Date().toISOString())
     }
 
@@ -228,56 +131,30 @@ function createDashboard({ db, config }) {
         return db.prepare('SELECT * FROM admin_ip_map WHERE ip = ?').get(ip) || null
     }
 
-    async function logVisit(action, req, ip, me) {
+    function logVisit(action, req, ip, me) {
         const key = action + ':' + (me && me.sub ? me.sub : ip)
         const now = Date.now()
-        const deduped = recentLogs.get(key) != null && now - recentLogs.get(key) < 5 * 60 * 1000
+        if (recentLogs.get(key) != null && now - recentLogs.get(key) < 5 * 60 * 1000) {
+            return
+        }
+        recentLogs.set(key, now)
 
         let actor = me && me.name ? me.name : 'anonymous (' + (ip || 'unknown') + ')'
         let estimated = null
-        let scanner = false
-
         if (me == null) {
             estimated = lookupAdminIp(ip)
             if (estimated != null) {
                 actor = estimated.name + ' (추정)'
-            } else {
-                const label = looksLikeScanner(req, ip)
-                if (label != null) {
-                    scanner = true
-                    if (label === '스캐너 (추정)') {
-                        const info = await resolveOrg(db, ip)
-                        actor = info != null
-                            ? '스캐너 (' + [info.org, info.city || info.country].filter(Boolean).join(' · ') + ')'
-                            : '스캐너 (추정)'
-                    } else {
-                        actor = label
-                    }
-                } else {
-                    const info = await resolveOrg(db, ip)
-                    if (info != null && (info.hosting === 1 || info.proxy === 1)) {
-                        scanner = true
-                        actor = '스캐너 (' + [info.org, info.city || info.country].filter(Boolean).join(' · ') + ')'
-                    }
-                }
             }
         }
-
-        if (deduped) {
-            return scanner ? { label: actor } : null
-        }
-        recentLogs.set(key, now)
 
         audit(actor, action, null, {
             ip: ip || null,
             ua: req.headers['user-agent'] || null,
             path: req.url,
             estimated: estimated != null,
-            estimatedDiscordId: estimated ? estimated.discord_id : null,
-            scanner
+            estimatedDiscordId: estimated ? estimated.discord_id : null
         })
-
-        return scanner ? { label: actor } : null
     }
 
     function serveStatic(res, name) {
@@ -424,30 +301,47 @@ function createDashboard({ db, config }) {
         ).all(cutoff)
     }
 
-    function apiOverview() {
+    function closeStaleGameSessions() {
+    const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString()
+    db.prepare('UPDATE game_sessions SET left_at = updated_at WHERE left_at IS NULL AND updated_at < ?').run(cutoff)
+}
+
+function apiOverview() {
         const twoMinAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString()
         const today = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z'
         const one = (sql, ...args) => db.prepare(sql).get(...args).c
 
         return {
-            online: one('SELECT COUNT(*) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?', twoMinAgo),
-            inGame: one('SELECT COUNT(*) AS c FROM game_sessions WHERE left_at IS NULL'),
+            online: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?', twoMinAgo),
+            inGame: one('SELECT COUNT(*) AS c FROM game_sessions WHERE left_at IS NULL AND updated_at > ?', twoMinAgo),
             pending: one(`SELECT COUNT(*) AS c FROM approval_requests WHERE status IN ('pending', 'held')`),
             banned: one(`SELECT COUNT(*) AS c FROM users WHERE status = 'banned'`),
             todayUnique: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE started_at >= ?', today),
-            totalUsers: one('SELECT COUNT(*) AS c FROM users')
+            totalUsers: one("SELECT COUNT(*) AS c FROM users WHERE status != 'banned'")
         }
     }
 
     function apiOnline() {
+    closeStaleGameSessions()
+        try {
+            db.exec(`CREATE TABLE IF NOT EXISTS player_job_levels (
+                uuid TEXT PRIMARY KEY,
+                job_name TEXT NOT NULL,
+                job_level INTEGER NOT NULL,
+                since_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )`)
+        } catch (_) { }
         const aliveSince = new Date(Date.now() - 90 * 1000).toISOString()
         return db.prepare(`
             SELECT u.uuid, u.nickname, u.status,
                    g.server_address, g.dimension, g.play_seconds, g.afk_seconds, g.joined_at,
-                   g.last_x, g.last_y, g.last_z,
+                   g.last_x, g.last_y, g.last_z, g.hud_json,
+                   j.job_name AS tracked_job_name, j.job_level AS tracked_job_level, j.since_at AS job_level_since,
                    (SELECT MAX(l.last_heartbeat_at) FROM launcher_sessions l WHERE l.uuid = g.uuid) AS last_heartbeat_at
             FROM game_sessions g
             JOIN users u ON u.uuid = g.uuid
+            LEFT JOIN player_job_levels j ON j.uuid = g.uuid
             WHERE g.left_at IS NULL
               AND g.updated_at > ?
               AND g.id = (
@@ -456,7 +350,17 @@ function createDashboard({ db, config }) {
                   ORDER BY g2.joined_at DESC LIMIT 1
               )
             ORDER BY g.joined_at DESC
-        `).all(aliveSince)
+        `).all(aliveSince).map((row) => {
+            let hud = null
+            try { hud = row.hud_json ? JSON.parse(row.hud_json) : null } catch (_) { hud = null }
+            if (hud == null) hud = {}
+            // HUD payload에 직업이 없어도 추적 중인 직업 레벨이 있으면 레벨 열을 채운다.
+            if (hud.job == null && row.tracked_job_name != null) {
+                hud.job = { name: row.tracked_job_name, level: row.tracked_job_level }
+            }
+            delete row.hud_json
+            return { ...row, hud }
+        })
     }
 
     function apiPending() {
@@ -465,8 +369,70 @@ function createDashboard({ db, config }) {
                    u.last_seen_at, u.first_seen_at
             FROM approval_requests r
             LEFT JOIN users u ON u.uuid = r.uuid
-            WHERE r.status = 'pending'
+            WHERE r.status IN ('pending', 'held')
             ORDER BY r.requested_at DESC
+        `).all()
+    }
+
+    const GIRAFFE_TARGETS = [
+        { id: 'player-animation-library', name: 'PlayerAnimationLib', pattern: /^mods\/PlayerAnimationLib/i, prefix: 'PlayerAnimationLibMerged-' },
+        { id: 'emotecraft', name: 'Emotecraft', pattern: /^mods\/emotecraft-/i, prefix: 'emotecraft-for-MC26.2-' },
+        { id: 'giraffe-assets', name: 'Giraffe Assets', pattern: /^mods\/giraffe-assets-/i, prefix: 'giraffe-assets-' },
+        { id: 'giraffe-clientinfo', name: 'Giraffe ClientInfo', pattern: /^mods\/giraffe-clientinfo-(?!neoforge)/i, prefix: 'giraffe-clientinfo-' },
+        { id: 'mcef-modern', name: 'MCEF Modern', pattern: /^mods\/mcef-modern-/i, prefix: 'mcef-modern-' }
+    ]
+
+    function versionFromFile(file, prefix) {
+        let base = String(file || '').replace(/\.jar$/, '')
+        if (base.startsWith(prefix)) base = base.slice(prefix.length)
+        return base.replace(/^-/, '')
+    }
+
+    async function apiGiraffeMods() {
+        const manifestPath = '/var/www/eunwol/secure-mods/manifest.json'
+        const statePath = '/opt/eunwol/giraffe-sync-state.json'
+        const secure = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+        const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : {}
+        const response = await fetch('http://giraffemc.com:8090/manifest.json', { signal: AbortSignal.timeout(20000) })
+        if (!response.ok) throw new Error('기린 매니페스트를 불러올 수 없습니다.')
+        const giraffe = await response.json()
+        const latestFiles = Array.isArray(giraffe.files) ? giraffe.files : []
+        const mods = GIRAFFE_TARGETS.map((target) => {
+            const current = secure.files.find((item) => item.id === target.id)
+            const latest = latestFiles.find((file) => file && typeof file.path === 'string'
+                && target.pattern.test(file.path) && (!file.loader || file.loader === 'fabric'))
+            const currentFile = current ? current.jar : null
+            const latestFile = latest ? path.basename(latest.path) : null
+            const currentVersion = currentFile ? versionFromFile(currentFile, target.prefix) : null
+            const latestVersion = latestFile ? versionFromFile(latestFile, target.prefix) : null
+            const tracked = state[target.id]
+            const updateAvailable = Boolean(latest && (!tracked || tracked.sha256 !== latest.sha256 || !current))
+            return { ...target, currentFile, latestFile, currentVersion, latestVersion, updateAvailable }
+        })
+        return {
+            checkedAt: new Date().toISOString(),
+            syncing: fs.existsSync('/opt/eunwol/giraffe-sync-state.json.lock'),
+            mods: mods.map(({ pattern, prefix, ...rest }) => rest)
+        }
+    }
+
+    function apiNotices() {
+        try {
+            db.exec(`CREATE TABLE IF NOT EXISTS mod_notices (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope TEXT NOT NULL,
+                message TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                created_by TEXT
+            )`)
+        } catch (_) { }
+        return db.prepare(`
+            SELECT n.id, n.scope, n.message, n.created_at, n.created_by,
+                   COALESCE(u.nickname, substr(n.created_by, 1, 8)) AS nickname
+            FROM mod_notices n
+            LEFT JOIN users u ON u.uuid = n.created_by
+            ORDER BY n.id DESC
+            LIMIT 300
         `).all()
     }
 
@@ -480,15 +446,183 @@ function createDashboard({ db, config }) {
         `).all()
     }
 
-    function apiUsers(q) {
+
+const allRows = (sql, ...args) => db.prepare(sql).all(...args)
+
+
+function readContactsMap() {
+    const file = process.env.CONTACTS_FILE || '/var/www/eunwol/contacts.json'
+    const map = new Map()
+    try {
+        const list = JSON.parse(fs.readFileSync(file, 'utf8'))
+        for (const item of list) {
+            if (!item || !item.mc) continue
+            const discord = String(item.discord || '').trim()
+            const mc = String(item.mc).trim()
+            map.set(mc.toLowerCase(), discord ? `${discord} - [${mc}]` : mc)
+        }
+    } catch (err) {
+        // 파일이 없으면 별명 없이 닉네임만 보여준다
+    }
+    return map
+}
+
+
+
+// 특정인만 볼 수 있는 탭(귓속말/단톡방) 접근 권한
+function canViewPrivate(me) {
+    const allowedIds = String(config.privateViewerIds || '').split(',').map((v) => v.trim()).filter(Boolean)
+    const allowedNames = String(config.privateViewerNames || '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean)
+    if (!me) return false
+    if (me.sub && allowedIds.includes(String(me.sub))) return true
+    const name = String(me.name || '').toLowerCase()
+    return allowedNames.some((n) => name.includes(n))
+}
+
+function denyPrivate(res) {
+    sendJson(res, 403, { ok: false, error: 'FORBIDDEN', message: '이 탭은 지정된 관리자만 볼 수 있습니다.' })
+}
+
+
+db.prepare(`CREATE TABLE IF NOT EXISTS dashboard_display_names (
+    nickname_key TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)`).run()
+
+function displayNameOverrides() {
+    const map = new Map()
+    for (const row of allRows('SELECT nickname_key, display_name FROM dashboard_display_names')) {
+        map.set(String(row.nickname_key), String(row.display_name))
+    }
+    return map
+}
+
+function setDisplayName(nickname, displayName, actor) {
+    const key = String(nickname || '').trim().toLowerCase()
+    if (!key) return { ok: false }
+    const name = String(displayName || '').trim()
+    if (!name) {
+        db.prepare('DELETE FROM dashboard_display_names WHERE nickname_key = ?').run(key)
+        audit(actor, 'dashboard_display_name_reset', null, { nickname })
+        return { ok: true, cleared: true }
+    }
+    db.prepare(`INSERT INTO dashboard_display_names (nickname_key, display_name, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(nickname_key) DO UPDATE SET display_name = excluded.display_name, updated_at = excluded.updated_at`)
+        .run(key, name, new Date().toISOString())
+    audit(actor, 'dashboard_display_name_set', null, { nickname, name })
+    return { ok: true }
+}
+
+function apiGroups() {
+    const rows = allRows(`SELECT g.id, g.name, g.owner, g.created_at,
+        (SELECT COUNT(*) FROM chat_group_members m WHERE m.group_id = g.id) AS members,
+        (SELECT MAX(id) FROM chat_group_messages ms WHERE ms.group_id = g.id) AS last_id,
+        (SELECT MAX(at) FROM chat_group_messages ms WHERE ms.group_id = g.id) AS last_at,
+        (SELECT body FROM chat_group_messages ms WHERE ms.group_id = g.id ORDER BY id DESC LIMIT 1) AS last_body,
+        (SELECT sender FROM chat_group_messages ms WHERE ms.group_id = g.id ORDER BY id DESC LIMIT 1) AS last_sender
+        FROM chat_groups g ORDER BY last_id DESC`)
+    const memberStmt = db.prepare('SELECT nickname, joined_at FROM chat_group_members WHERE group_id = ? ORDER BY joined_at ASC')
+    return rows.map((r) => {
+        const memberList = memberStmt.all(r.id)
+        const names = memberList.map((m) => String(m.nickname || '').toLowerCase())
+        const deletable = names.length === 0 || (names.length === 1 && names[0] === '_lunariss_')
+        return { ...r, memberList, memberNames: memberList.map((m) => m.nickname), deletable }
+    })
+}
+
+function apiGroupMessages(groupId, beforeId = 0, limit = 200) {
+    if (!groupId) return { messages: [], hasMore: false, nextBefore: null }
+    const pageSize = Math.max(20, Math.min(500, Number(limit) || 200))
+    const before = Number(beforeId)
+    let where = 'group_id = ?'
+    const params = [String(groupId)]
+    if (Number.isFinite(before) && before > 0) {
+        where += ' AND id < ?'
+        params.push(before)
+    }
+    // Fetch one extra row to know whether older messages remain.
+    const fetched = allRows(`
+        SELECT id, sender, body, at FROM chat_group_messages
+        WHERE ${where}
+        ORDER BY id DESC
+        LIMIT ?
+    `, ...params, pageSize + 1)
+    const hasMore = fetched.length > pageSize
+    const rows = fetched.slice(0, pageSize).reverse()
+    const group = db.prepare('SELECT id, name, owner, created_at FROM chat_groups WHERE id = ?').get(String(groupId))
+    const members = group
+        ? allRows('SELECT nickname, joined_at FROM chat_group_members WHERE group_id = ? ORDER BY joined_at ASC', String(groupId))
+        : []
+    const contacts = readContactsMap()
+    const decorate = (nick) => contacts.get(String(nick || '').toLowerCase()) || nick
+    return {
+        group: group ? { ...group, ownerDisplay: decorate(group.owner) } : null,
+        members: members.map((m) => ({ ...m, display: decorate(m.nickname) })),
+        messages: rows,
+        hasMore,
+        nextBefore: rows.length > 0 ? rows[0].id : null
+    }
+}
+
+function apiWhisperPlayers() {
+    const contacts = readContactsMap()
+    const overrides = displayNameOverrides()
+    const rows = allRows(`SELECT nickname, COUNT(*) AS total, MAX(at) AS last_at FROM (
+        SELECT nickname, at FROM whispers
+        UNION ALL SELECT from_nick AS nickname, created_at AS at FROM direct_messages
+        UNION ALL SELECT to_nick AS nickname, created_at AS at FROM direct_messages
+    ) GROUP BY nickname ORDER BY last_at DESC`)
+    return rows.map((r) => {
+        const key = String(r.nickname).toLowerCase()
+        return { ...r, display: overrides.get(key) || contacts.get(key) || r.nickname, renamed: overrides.has(key) }
+    })
+}
+
+function apiWhispers(player, partner) {
+    const nick = String(player || '')
+    if (!nick) return { partners: [], messages: [] }
+    const partners = allRows(`SELECT partner, COUNT(*) AS total, MAX(at) AS last_at FROM (
+        SELECT partner, at FROM whispers WHERE nickname = ?
+        UNION ALL SELECT to_nick AS partner, created_at AS at FROM direct_messages WHERE from_nick = ?
+        UNION ALL SELECT from_nick AS partner, created_at AS at FROM direct_messages WHERE to_nick = ?
+    ) GROUP BY partner ORDER BY last_at DESC`, nick, nick, nick)
+    const rows = partner
+        ? allRows(`SELECT id, partner, outgoing, body, at FROM (
+               SELECT id, partner, outgoing, body, at FROM whispers WHERE nickname = ? AND partner = ?
+               UNION ALL SELECT -id, to_nick, 1, text, created_at FROM direct_messages WHERE from_nick = ? AND to_nick = ?
+               UNION ALL SELECT -id, from_nick, 0, text, created_at FROM direct_messages WHERE to_nick = ? AND from_nick = ?
+           ) ORDER BY at ASC LIMIT 800`, nick, String(partner), nick, String(partner), nick, String(partner))
+        : allRows(`SELECT id, partner, outgoing, body, at FROM (
+               SELECT id, partner, outgoing, body, at FROM whispers WHERE nickname = ?
+               UNION ALL SELECT -id, to_nick, 1, text, created_at FROM direct_messages WHERE from_nick = ?
+               UNION ALL SELECT -id, from_nick, 0, text, created_at FROM direct_messages WHERE to_nick = ?
+           ) ORDER BY at ASC LIMIT 800`, nick, nick, nick)
+    const contacts = readContactsMap()
+    return {
+        nickname: nick,
+        display: contacts.get(nick.toLowerCase()) || nick,
+        partners,
+        messages: rows.map((r) => ({ id: r.id, partner: r.partner, outgoing: !!r.outgoing, text: r.body, at: r.at }))
+    }
+}
+
+function apiUsers(q) {
         const like = `%${q || ''}%`
         return db.prepare(`
             SELECT u.uuid, u.nickname, u.status, u.first_seen_at, u.last_seen_at, u.approved_at,
                    (SELECT COALESCE(SUM(play_seconds), 0) FROM game_sessions g WHERE g.uuid = u.uuid) AS total_play,
-                   (SELECT COUNT(*) FROM game_sessions g WHERE g.uuid = u.uuid) AS session_count
+                   (SELECT COUNT(*) FROM game_sessions g WHERE g.uuid = u.uuid) AS session_count,
+                   (SELECT alt_nickname FROM member_alts a WHERE a.main_uuid = u.uuid) AS alt_nickname,
+                   (SELECT alt_uuid FROM member_alts a WHERE a.main_uuid = u.uuid) AS alt_uuid,
+                   (SELECT main_uuid FROM member_alts a WHERE a.alt_uuid = u.uuid) AS parent_uuid,
+                   (SELECT COALESCE(dm.display_name, dm.username) FROM discord_members dm
+                     WHERE lower(dm.mc_nickname) = lower(u.nickname) LIMIT 1) AS discord_name,
+                   (SELECT alt_discord FROM member_alts a WHERE a.main_uuid = u.uuid) AS alt_discord,
+                   (SELECT alt_discord FROM member_alts a WHERE a.alt_uuid = u.uuid) AS parent_alt_discord
             FROM users u
             WHERE u.nickname LIKE ? OR u.uuid LIKE ?
-            ORDER BY u.last_seen_at DESC
+            ORDER BY CASE WHEN u.status = 'banned' THEN 1 ELSE 0 END, u.last_seen_at DESC
             LIMIT 200
         `).all(like, like)
     }
@@ -527,41 +661,139 @@ function createDashboard({ db, config }) {
             'SELECT COALESCE(SUM(play_seconds), 0) AS s FROM game_sessions WHERE uuid = ?'
         ).get(uuid).s
 
-        return { user, current, sessions, launcher, skills, money, bans, totalPlay }
+        const hudRow = current || sessions[0] || null
+        let hud = null
+        try { hud = hudRow && hudRow.hud_json ? JSON.parse(hudRow.hud_json) : null } catch (_) { hud = null }
+        const hudAt = hudRow ? hudRow.updated_at || hudRow.joined_at : null
+
+        let jobHistory = []
+        try {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS player_job_level_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    uuid TEXT NOT NULL,
+                    job_name TEXT NOT NULL,
+                    job_level INTEGER NOT NULL,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS player_job_levels (
+                    uuid TEXT PRIMARY KEY,
+                    job_name TEXT NOT NULL,
+                    job_level INTEGER NOT NULL,
+                    since_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            `)
+            const currentLevel = db.prepare(
+                'SELECT job_name, job_level, since_at AS started_at, NULL AS ended_at FROM player_job_levels WHERE uuid = ?'
+            ).get(uuid)
+            const history = db.prepare(
+                'SELECT job_name, job_level, started_at, ended_at FROM player_job_level_history WHERE uuid = ? ORDER BY started_at DESC'
+            ).all(uuid)
+            jobHistory = currentLevel ? [currentLevel, ...history] : history
+        } catch (_) { }
+
+        const latestByJob = new Map()
+        for (const row of jobHistory) {
+            if (!latestByJob.has(row.job_name)) latestByJob.set(row.job_name, row)
+        }
+        const jobLevels = [...latestByJob.values()]
+
+        let currencyDaily = []
+        try {
+            db.exec(`CREATE TABLE IF NOT EXISTS player_currency_daily (
+                uuid TEXT NOT NULL,
+                day TEXT NOT NULL,
+                currency_id TEXT NOT NULL,
+                currency_name TEXT,
+                gained INTEGER NOT NULL DEFAULT 0,
+                spent INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (uuid, day, currency_id)
+            )`)
+            currencyDaily = db.prepare(
+                'SELECT day, currency_id, currency_name, gained, spent FROM player_currency_daily WHERE uuid = ? ORDER BY day DESC, currency_id'
+            ).all(uuid)
+        } catch (_) { }
+
+        return { user, current, sessions, launcher, skills, money, bans, totalPlay, jobHistory, jobLevels, currencyDaily, hud, hudAt }
     }
 
     function apiInactivity() {
         return computeInactivity(db)
     }
 
-    function apiAudit(limit) {
-        return db.prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?').all(limit)
+    function apiAudit(params = {}) {
+        const where = []
+        const args = []
+        if (params.actor) { where.push('actor LIKE ?'); args.push('%' + params.actor + '%') }
+        if (params.action) { where.push('action = ?'); args.push(params.action) }
+        if (params.from) { where.push('created_at >= ?'); args.push(params.from) }
+        if (params.to) { where.push('created_at <= ?'); args.push(params.to) }
+        if (params.q) {
+            const like = '%' + params.q + '%'
+            where.push('(payload_json LIKE ? OR target_uuid LIKE ? OR actor LIKE ?)')
+            args.push(like, like, like)
+        }
+        const limit = Math.min(Number(params.limit || 100), 500)
+        const sql = 'SELECT * FROM audit_log'
+            + (where.length > 0 ? ' WHERE ' + where.join(' AND ') : '')
+            + ' ORDER BY created_at DESC LIMIT ?'
+        args.push(limit)
+        return db.prepare(sql).all(...args)
+    }
+
+    function apiSecurityEvents(limit = 100) {
+    return db.prepare(
+        `SELECT id, kind, severity, uuid, nickname, ip, detail_json, acknowledged, created_at
+         FROM security_events ORDER BY created_at DESC LIMIT ?`
+    ).all(limit)
+}
+
+function apiSecurityBadge() {
+    const row = db.prepare('SELECT COUNT(*) AS count FROM security_events WHERE acknowledged = 0').get()
+    return row ? row.count : 0
+}
+
+function apiReports(limit = 100) {
+        return db.prepare(`
+            SELECT r.id, r.uuid, r.nickname, r.launcher_version, r.os, r.created_at,
+                   COALESCE(m.display_name, m.username) AS discord_name
+            FROM support_reports r
+            LEFT JOIN users u ON u.uuid = r.uuid
+            LEFT JOIN discord_members m
+                ON lower(m.username) = lower(u.nickname)
+                OR lower(m.display_name) = lower(u.nickname)
+                OR lower(m.mc_nickname) = lower(u.nickname)
+            ORDER BY r.created_at DESC
+            LIMIT ?
+        `).all(Math.min(Number(limit) || 100, 200))
+    }
+
+    function apiReport(id) {
+        return db.prepare(`
+            SELECT r.*, COALESCE(m.display_name, m.username) AS discord_name
+            FROM support_reports r
+            LEFT JOIN users u ON u.uuid = r.uuid
+            LEFT JOIN discord_members m
+                ON lower(m.username) = lower(u.nickname)
+                OR lower(m.display_name) = lower(u.nickname)
+                OR lower(m.mc_nickname) = lower(u.nickname)
+            WHERE r.id = ?
+        `).get(id) || null
+    }
+
+    function apiAuditActions() {
+        return db.prepare('SELECT action, COUNT(*) AS count FROM audit_log GROUP BY action ORDER BY count DESC').all()
     }
 
     return async function handle(req, res, url, ip) {
         const p = url.pathname
 
-        if (isBlockedIp(ip) && !(req.method === 'DELETE' && p.startsWith('/api/blocked/'))) {
-            const key = 'blocked:' + ip
-            const now = Date.now()
-            if (recentLogs.get(key) == null || now - recentLogs.get(key) > 10 * 60 * 1000) {
-                recentLogs.set(key, now)
-                audit('차단된 IP', 'blocked_request', null, { ip, path: req.url })
-            }
-            res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-            res.end('Forbidden')
-            return true
-        }
-
         if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
             const current = session(req)
             if (current != null) rememberAdminIp(ip, current)
-            const verdict = await logVisit(current ? 'dashboard_access' : 'dashboard_visit', req, ip, current)
-            if (verdict != null) {
-                blockIp(ip, verdict.label)
-                sendJson(res, 403, { error: { code: 'BLOCKED', message: 'Forbidden' } })
-                return true
-            }
+            logVisit(current ? 'dashboard_access' : 'dashboard_visit', req, ip, current)
         }
         if (req.method === 'GET' && p === '/auth/discord') {
             logVisit('dashboard_login_attempt', req, ip, session(req))
@@ -569,15 +801,13 @@ function createDashboard({ db, config }) {
 
         // 정적 파일
         if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-            const current = session(req)
-            if (current == null) {
-                res.writeHead(302, { Location: '/auth/discord', 'Cache-Control': 'no-store' })
-                res.end()
-                return true
-            }
             if (serveStatic(res, 'index.html')) return true
         }
-        if (req.method === 'GET' && (p === '/app.js' || p === '/style.css')) {
+        if (req.method === 'GET' && (p === '/app.js' || p === '/style.css' || p === '/security.html')) {
+            if (serveStatic(res, p.slice(1))) return true
+        }
+
+        if (req.method === 'GET' && p.startsWith('/emotes/')) {
             if (serveStatic(res, p.slice(1))) return true
         }
 
@@ -607,20 +837,6 @@ function createDashboard({ db, config }) {
         }
 
         try {
-            if (p === '/api/blocked' && req.method === 'GET') {
-                const items = db.prepare('SELECT ip, reason, created_at FROM blocked_ips ORDER BY created_at DESC').all()
-                sendJson(res, 200, { ok: true, items })
-                return true
-            }
-
-            if (p.startsWith('/api/blocked/') && req.method === 'DELETE') {
-                const targetIp = decodeURIComponent(p.slice('/api/blocked/'.length))
-                db.prepare('DELETE FROM blocked_ips WHERE ip = ?').run(targetIp)
-                audit(me.name, 'unblock_ip', null, { ip: targetIp })
-                sendJson(res, 200, { ok: true })
-                return true
-            }
-
             if (p === '/api/presence' && req.method === 'POST') {
                 touchPresence(me, ip)
                 sendJson(res, 200, { ok: true, online: onlineAdmins() })
@@ -628,7 +844,7 @@ function createDashboard({ db, config }) {
             }
             if (p === '/api/me' && req.method === 'GET') {
                 touchPresence(me, ip)
-                sendJson(res, 200, { ok: true, user: { name: me.name } })
+                sendJson(res, 200, { ok: true, user: { name: me.name, privateTabs: canViewPrivate(me) } })
                 return true
             }
             if (p === '/api/overview' && req.method === 'GET') {
@@ -639,6 +855,29 @@ function createDashboard({ db, config }) {
                 sendJson(res, 200, { ok: true, online: apiOnline() })
                 return true
             }
+            if (p === '/api/admin/giraffe-sync' && req.method === 'POST') {
+                touchPresence(me, ip)
+                try {
+                    const result = await new Promise((resolve, reject) => {
+                        execFile('/usr/bin/node', ['/opt/eunwol/giraffe-sync.cjs', '--json'], {
+                            timeout: 600000,
+                            maxBuffer: 10 * 1024 * 1024
+                        }, (error, stdout, stderr) => {
+                            if (error) return reject(new Error(stderr || error.message))
+                            const lines = String(stdout).trim().split(/\r?\n/).filter(Boolean)
+                            try {
+                                resolve(JSON.parse(lines[lines.length - 1] || '{}'))
+                            } catch (_) {
+                                resolve({ ok: true, changed: [] })
+                            }
+                        })
+                    })
+                    sendJson(res, 200, { ok: true, ...result })
+                } catch (err) {
+                    sendJson(res, 500, { error: 'SYNC_FAILED', message: err.message })
+                }
+                return true
+            }
             if (p === '/api/pending' && req.method === 'GET') {
                 sendJson(res, 200, { ok: true, pending: apiPending() })
                 return true
@@ -647,17 +886,290 @@ function createDashboard({ db, config }) {
                 sendJson(res, 200, { ok: true, banned: apiBanned() })
                 return true
             }
+            if (p === '/api/notices' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, notices: apiNotices() })
+                return true
+            }
+            if (p === '/api/giraffe-mods' && req.method === 'GET') {
+                try {
+                    sendJson(res, 200, { ok: true, ...(await apiGiraffeMods()) })
+                } catch (err) {
+                    sendJson(res, 502, { error: 'GIRAFFE_MANIFEST_FAILED', message: err.message })
+                }
+                return true
+            }
+
+
+            if (p === '/api/whispers/delete' && req.method === 'POST') {
+                const body = await readBody(req)
+                const nickname = String(body.nickname || '').trim()
+                const partner = String(body.partner || '').trim()
+                if (!nickname || !partner) {
+                    sendJson(res, 400, { error: 'BAD_REQUEST' })
+                    return true
+                }
+                db.prepare('INSERT INTO whisper_deletes (nickname, partner, created_at, applied_at) VALUES (?, ?, ?, NULL)')
+                    .run(nickname, partner, new Date().toISOString())
+                const actor = me.name || me.sub || 'admin'
+                audit(actor, 'whisper_delete', null, { nickname, partner, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+
+            if (p === '/api/whispers/target' && req.method === 'DELETE') {
+                const body = await readBody(req)
+                const nickname = String(body.nickname || '').trim()
+                const partner = String(body.partner || '').trim()
+                if (!nickname || !partner) {
+                    sendJson(res, 400, { error: 'BAD_REQUEST' })
+                    return true
+                }
+                const deleted = db.prepare('DELETE FROM whispers WHERE nickname = ? AND partner = ?').run(nickname, partner)
+                db.prepare('INSERT INTO whisper_deletes (nickname, partner, created_at, applied_at) VALUES (?, ?, ?, NULL)')
+                    .run(nickname, partner, new Date().toISOString())
+                const actorT = me.name || me.sub || 'admin'
+                audit(actorT, 'whisper_delete_target', null, { nickname, partner, rows: deleted.changes || 0, ip })
+                sendJson(res, 200, { ok: true, deleted: deleted.changes || 0 })
+                return true
+            }
+
+
+            if (p === '/api/whispers/message/edit' && req.method === 'POST') {
+                const body = await readBody(req)
+                const id = Number(body.id)
+                const text = String(body.text || '').trim()
+                if (!text) {
+                    sendJson(res, 400, { error: 'BAD_REQUEST' })
+                    return true
+                }
+                const row = db.prepare('SELECT nickname, partner, body, at FROM whispers WHERE id = ?').get(id)
+                if (!row) {
+                    sendJson(res, 404, { error: 'NOT_FOUND' })
+                    return true
+                }
+                db.prepare('UPDATE whispers SET body = ? WHERE id = ?').run(text, id)
+                db.prepare('INSERT INTO whisper_message_edits (nickname, partner, message_at, old_body, new_body, created_at, applied_at) VALUES (?, ?, ?, ?, ?, ?, NULL)')
+                    .run(row.nickname, row.partner, row.at, row.body, text, new Date().toISOString())
+                const actorE = me.name || me.sub || 'admin'
+                audit(actorE, 'whisper_edit_message', null, { id, nickname: row.nickname, partner: row.partner, oldText: row.body, newText: text, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+            if (p === '/api/whispers/message' && req.method === 'DELETE') {
+                const body = await readBody(req)
+                const id = Number(body.id)
+                const row = db.prepare('SELECT nickname, partner, body, at FROM whispers WHERE id = ?').get(id)
+                if (!row) {
+                    sendJson(res, 404, { error: 'NOT_FOUND' })
+                    return true
+                }
+                db.prepare('DELETE FROM whispers WHERE id = ?').run(id)
+                db.prepare('INSERT INTO whisper_message_deletes (nickname, partner, message_at, message_body, created_at, applied_at) VALUES (?, ?, ?, ?, ?, NULL)')
+                    .run(row.nickname, row.partner, row.at, row.body, new Date().toISOString())
+                const actorM = me.name || me.sub || 'admin'
+                audit(actorM, 'whisper_delete_message', null, {
+                    id, nickname: row.nickname, partner: row.partner, text: row.body, at: row.at, ip
+                })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+            if (p.startsWith('/api/groups/') && req.method === 'DELETE') {
+                const groupId = decodeURIComponent(p.slice('/api/groups/'.length))
+                const group = db.prepare('SELECT id, name, owner FROM chat_groups WHERE id = ?').get(groupId)
+                if (group == null) {
+                    sendJson(res, 404, { error: { code: 'NOT_FOUND', message: '단톡방을 찾을 수 없습니다.' } })
+                    return true
+                }
+                const members = db.prepare('SELECT nickname FROM chat_group_members WHERE group_id = ?').all(groupId)
+                const forceDelete = url.searchParams.get('force') === '1'
+                const names = members.map((m) => String(m.nickname || '').toLowerCase())
+                const allowed = forceDelete || names.length === 0 || (names.length === 1 && names[0] === '_lunariss_')
+                if (!allowed) {
+                    sendJson(res, 403, { error: { code: 'NOT_EMPTY', message: '참여자가 2명 이상인 단톡방은 삭제할 수 없습니다.' } })
+                    return true
+                }
+                db.prepare('DELETE FROM chat_group_messages WHERE group_id = ?').run(groupId)
+                db.prepare('DELETE FROM chat_group_members WHERE group_id = ?').run(groupId)
+                db.prepare('DELETE FROM chat_groups WHERE id = ?').run(groupId)
+                audit(me.name || me.sub || 'admin', 'group_delete', null, { id: groupId, name: group.name, members: names.length, forced: forceDelete, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+            if (p === '/api/groups' && req.method === 'GET') {
+                if (!canViewPrivate(me)) { denyPrivate(res); return true }
+                sendJson(res, 200, { ok: true, groups: apiGroups() })
+                return true
+            }
+            if (p === '/api/groups/messages' && req.method === 'GET') {
+                if (!canViewPrivate(me)) { denyPrivate(res); return true }
+                sendJson(res, 200, { ok: true, ...apiGroupMessages(
+                    url.searchParams.get('group_id') || '',
+                    url.searchParams.get('before') || 0,
+                    url.searchParams.get('limit') || 200
+                ) })
+                return true
+            }
+            if (p === '/api/whispers' && req.method === 'GET') {
+                if (!canViewPrivate(me)) { denyPrivate(res); return true }
+                const player = url.searchParams.get('player') || ''
+                const partner = url.searchParams.get('partner') || ''
+                if (!player) {
+                    sendJson(res, 200, { ok: true, players: apiWhisperPlayers() })
+                } else {
+                    sendJson(res, 200, { ok: true, ...apiWhispers(player, partner) })
+                }
+                return true
+            }
+            if (p === '/api/display-names' && req.method === 'POST') {
+                if (!canViewPrivate(me)) { denyPrivate(res); return true }
+                const body = await readBody(req)
+                const result = setDisplayName(body.nickname, body.name, me.name || me.sub || 'admin')
+                sendJson(res, result.ok ? 200 : 400, { ok: result.ok })
+                return true
+            }
+                        if (p.startsWith('/api/users/') && p.endsWith('/alt-candidates') && req.method === 'GET') {
+                const uuid = p.split('/')[3]
+                const rows = db.prepare(
+                    `SELECT u.uuid, u.nickname, u.status
+                     FROM users u
+                     WHERE u.uuid <> ?
+                       AND u.uuid NOT IN (SELECT main_uuid FROM member_alts)
+                       AND u.uuid NOT IN (SELECT alt_uuid FROM member_alts WHERE alt_uuid IS NOT NULL)
+                     ORDER BY u.nickname COLLATE NOCASE ASC
+                     LIMIT 200`
+                ).all(uuid)
+                sendJson(res, 200, { ok: true, candidates: rows })
+                return true
+            }
+            if (p.startsWith('/api/users/') && p.endsWith('/alt/discord') && req.method === 'POST') {
+                const uuid = p.split('/')[3]
+                const body = await readBody(req)
+                const nickname = String(body.nickname || '').trim()
+                if (!/^\[[^\]]+\].+\s+-\s+\[[^\]]+\]$/.test(nickname)) {
+                    sendJson(res, 400, { error: { code: 'BAD_FORMAT', message: '디스코드 별명 형식([직업]이름 - [닉네임])으로 입력해 주세요.' } })
+                    return true
+                }
+                const row = db.prepare('SELECT main_uuid FROM member_alts WHERE main_uuid = ?').get(uuid)
+                if (row == null) {
+                    sendJson(res, 404, { error: { code: 'NO_ALT', message: '부계정이 등록되어 있지 않습니다.' } })
+                    return true
+                }
+                db.prepare('UPDATE member_alts SET alt_discord = ?, updated_at = ? WHERE main_uuid = ?')
+                    .run(nickname, new Date().toISOString(), uuid)
+                audit(me.name || me.sub || 'admin', 'member_alt_discord_set', uuid, { nickname, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+            if (p.startsWith('/api/users/') && p.endsWith('/alt') && req.method === 'POST') {
+                const uuid = p.split('/')[3]
+                const body = await readBody(req)
+                let altUuid = String(body.alt_uuid || '').trim()
+                let altNickname = ''
+                if (altUuid) {
+                    if (altUuid === uuid) {
+                        sendJson(res, 400, { error: { code: 'SELF_ALT', message: '자기 자신을 부계정으로 등록할 수 없습니다.' } })
+                        return true
+                    }
+                    const alt = db.prepare('SELECT uuid, nickname FROM users WHERE uuid = ?').get(altUuid)
+                    if (alt == null) {
+                        sendJson(res, 404, { error: { code: 'NOT_FOUND', message: '대상 마을원을 찾을 수 없습니다.' } })
+                        return true
+                    }
+                    altNickname = alt.nickname
+                } else {
+                    const manual = String(body.nickname || '').trim()
+                    if (!/^\[[^\]]+\].+\s+-\s+\[[^\]]+\]$/.test(manual)) {
+                        sendJson(res, 400, { error: { code: 'BAD_FORMAT', message: '디스코드 별명 형식([직업]이름 - [닉네임])으로 입력해 주세요.' } })
+                        return true
+                    }
+                    altNickname = manual
+                }
+                const already = db.prepare('SELECT main_uuid FROM member_alts WHERE alt_uuid = ? OR alt_nickname = ?').get(altUuid || null, altNickname)
+                if (already != null && already.main_uuid !== uuid) {
+                    sendJson(res, 409, { error: { code: 'ALREADY_ALT', message: '이미 다른 마을원의 부계정으로 등록되어 있습니다.' } })
+                    return true
+                }
+                const now = new Date().toISOString()
+                db.prepare(
+                    `INSERT INTO member_alts (main_uuid, alt_uuid, alt_nickname, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?)
+                     ON CONFLICT(main_uuid) DO UPDATE SET alt_uuid = excluded.alt_uuid, alt_nickname = excluded.alt_nickname, updated_at = excluded.updated_at`
+                ).run(uuid, altUuid || null, altNickname, now, now)
+                audit(me.name || me.sub || 'admin', 'member_alt_set', uuid, { altUuid: altUuid || null, nickname: altNickname, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+if (p.startsWith('/api/users/') && p.endsWith('/alt') && req.method === 'DELETE') {
+                const uuid = p.split('/')[3]
+                db.prepare('DELETE FROM member_alts WHERE main_uuid = ?').run(uuid)
+                audit(me.name || me.sub || 'admin', 'member_alt_delete', uuid, { ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
             if (p === '/api/users' && req.method === 'GET') {
                 sendJson(res, 200, { ok: true, users: apiUsers(url.searchParams.get('q') || '') })
                 return true
             }
             if (p === '/api/inactivity' && req.method === 'GET') {
-                sendJson(res, 200, { ok: true, buckets: apiInactivity() })
+                sendJson(res, 200, { ok: true, ...apiInactivity() })
                 return true
             }
+            if (p === '/api/security' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, events: apiSecurityEvents(Number(url.searchParams.get('limit')) || 100), badge: apiSecurityBadge() })
+                return true
+            }
+            if (p === '/api/security/badge' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, badge: apiSecurityBadge() })
+                return true
+            }
+            if (p === '/api/security/ack' && req.method === 'POST') {
+                const body = await readBody(req)
+                const id = String(body.id || '')
+                db.prepare('UPDATE security_events SET acknowledged = 1 WHERE id = ?').run(id)
+                audit(me.name || me.sub || 'admin', 'security_ack', null, { id, ip })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+            if (p === '/api/reports' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, reports: apiReports(url.searchParams.get('limit')) })
+                return true
+            }
+
+            if (p.startsWith('/api/reports/') && req.method === 'GET') {
+                const report = apiReport(decodeURIComponent(p.slice('/api/reports/'.length)))
+                if (report == null) {
+                    sendJson(res, 404, { error: { code: 'NOT_FOUND', message: '리포트를 찾을 수 없습니다.' } })
+                } else {
+                    sendJson(res, 200, { ok: true, report })
+                }
+                return true
+            }
+
+            if (p.startsWith('/api/reports/') && req.method === 'DELETE') {
+                const id = decodeURIComponent(p.slice('/api/reports/'.length))
+                db.prepare('DELETE FROM support_reports WHERE id = ?').run(id)
+                audit(me.name, 'support_report_delete', null, { id })
+                sendJson(res, 200, { ok: true })
+                return true
+            }
+
             if (p === '/api/audit' && req.method === 'GET') {
-                const limit = Math.min(Number(url.searchParams.get('limit') || 100), 500)
-                sendJson(res, 200, { ok: true, audit: apiAudit(limit) })
+                sendJson(res, 200, {
+                    ok: true,
+                    audit: apiAudit({
+                        actor: url.searchParams.get('actor'),
+                        action: url.searchParams.get('action'),
+                        from: url.searchParams.get('from'),
+                        to: url.searchParams.get('to'),
+                        q: url.searchParams.get('q'),
+                        limit: url.searchParams.get('limit')
+                    })
+                })
+                return true
+            }
+
+            if (p === '/api/audit/actions' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, actions: apiAuditActions() })
                 return true
             }
 

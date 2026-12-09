@@ -1,0 +1,117 @@
+{
+ "pack": "basic",
+ "emotes": {
+  ":웃음:": {
+   "src": "/emotes/basic/smile_64.png",
+   "name": "웃음"
+  },
+  ":크크:": {
+   "src": "/emotes/basic/laugh_64.png",
+   "name": "크크"
+  },
+  ":하트:": {
+   "src": "/emotes/basic/love_64.png",
+   "name": "하트"
+  },
+  ":윙크:": {
+   "src": "/emotes/basic/wink_64.png",
+   "name": "윙크"
+  },
+  ":슬픔:": {
+   "src": "/emotes/basic/sad_64.png",
+   "name": "슬픔"
+  },
+  ":엉엉:": {
+   "src": "/emotes/basic/cry_64.png",
+   "name": "엉엉"
+  },
+  ":ㅠㅠ:": {
+   "src": "/emotes/basic/tear_64.png",
+   "name": "ㅠㅠ"
+  },
+  ":화남:": {
+   "src": "/emotes/basic/angry_64.png",
+   "name": "화남"
+  },
+  ":놀람:": {
+   "src": "/emotes/basic/wow_64.png",
+   "name": "놀람"
+  },
+  ":헉:": {
+   "src": "/emotes/basic/scream_64.png",
+   "name": "헉"
+  },
+  ":당황:": {
+   "src": "/emotes/basic/blush_64.png",
+   "name": "당황"
+  },
+  ":머쓱:": {
+   "src": "/emotes/basic/sweat_64.png",
+   "name": "머쓱"
+  },
+  ":갸웃:": {
+   "src": "/emotes/basic/think_64.png",
+   "name": "갸웃"
+  },
+  ":씨익:": {
+   "src": "/emotes/basic/smirk_64.png",
+   "name": "씨익"
+  },
+  ":쿨:": {
+   "src": "/emotes/basic/cool_64.png",
+   "name": "쿨"
+  },
+  ":부탁:": {
+   "src": "/emotes/basic/please_64.png",
+   "name": "부탁"
+  },
+  ":쉿:": {
+   "src": "/emotes/basic/shh_64.png",
+   "name": "쉿"
+  },
+  ":졸림:": {
+   "src": "/emotes/basic/sleepy_64.png",
+   "name": "졸림"
+  },
+  ":하품:": {
+   "src": "/emotes/basic/yawn_64.png",
+   "name": "하품"
+  },
+  ":안녕:": {
+   "src": "/emotes/basic/wave_64.png",
+   "name": "안녕"
+  },
+  ":감사:": {
+   "src": "/emotes/basic/thanks_64.png",
+   "name": "감사"
+  },
+  ":최고:": {
+   "src": "/emotes/basic/thumbsup_64.png",
+   "name": "최고"
+  },
+  ":오케이:": {
+   "src": "/emotes/basic/ok_64.png",
+   "name": "오케이"
+  },
+  ":박수:": {
+   "src": "/emotes/basic/clap_64.png",
+   "name": "박수"
+  },
+  ":화이팅:": {
+   "src": "/emotes/basic/fighting_64.png",
+   "name": "화이팅"
+  },
+  ":축하:": {
+   "src": "/emotes/basic/party_64.png",
+   "name": "축하"
+  },
+  ":사랑:": {
+   "src": "/emotes/basic/heart_64.png",
+   "name": "사랑"
+  },
+  ":불꽃:": {
+   "src": "/emotes/basic/fire_64.png",
+   "name": "불꽃"
+  }
+ }
+}

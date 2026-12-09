@@ -30,7 +30,8 @@ const config = {
     pollMs: Number(process.env.POLL_INTERVAL_MS || 30000),
     dbPath: process.env.BOT_DB_PATH || './data/bot.sqlite',
     reportChannelId: process.env.REPORT_CHANNEL_ID || '',
-    reportHourKst: Number(process.env.REPORT_HOUR_KST || 9)
+    reportHourKst: Number(process.env.REPORT_HOUR_KST || 9),
+    mainDbPath: process.env.MAIN_DB_PATH || ''
 }
 
 if (!config.token || !config.forumChannelId || !config.adminKey) {
@@ -385,6 +386,118 @@ function scheduleInactivityReport() {
 // 이벤트
 // -----------------------------------------------------------------------------
 
+function extractMcNickname(displayName) {
+    const name = String(displayName || '')
+    const idx = name.lastIndexOf('-')
+    let tail = idx >= 0 ? name.slice(idx + 1) : name
+    tail = tail.replace(/[\[\](){}]/g, ' ').trim()
+    const token = tail.split(/\s+/).filter(Boolean).pop()
+    return token || name
+}
+
+async function syncDiscordMembers(readyClient) {
+    if (!config.mainDbPath) return
+    try {
+        const guild = await readyClient.guilds.fetch(config.guildId)
+        const members = await guild.members.fetch()
+        const { DatabaseSync } = require('node:sqlite')
+        const db = new DatabaseSync(config.mainDbPath)
+        db.exec('CREATE TABLE IF NOT EXISTS discord_members (discord_id TEXT PRIMARY KEY, username TEXT, display_name TEXT, mc_nickname TEXT, updated_at TEXT NOT NULL)')
+        const stmt = db.prepare('INSERT OR REPLACE INTO discord_members (discord_id, username, display_name, mc_nickname, updated_at) VALUES (?, ?, ?, ?, ?)')
+        const now = new Date().toISOString()
+        let count = 0
+        for (const member of members.values()) {
+            stmt.run(member.id, member.user.username, member.displayName || member.user.globalName || member.user.username, extractMcNickname(member.displayName || member.user.globalName || member.user.username), now)
+            count += 1
+        }
+        db.close()
+        console.log('[bot] 디스코드 멤버 동기화:', count)
+    } catch (err) {
+        console.error('[bot] 디스코드 멤버 동기화 실패:', err.message)
+    }
+}
+
+const SECURITY_LABELS = {
+    token_invalid: '토큰 위조/만료 의심',
+    token_mismatch: '토큰 닉네임 불일치',
+    launcher_auth_failed: '런처 인증 실패',
+    banned_access: '밴 계정 접근',
+    mod_refresh_failed: '토큰 갱신 실패',
+    legacy_token: '레거시 토큰',
+    http_scan: 'HTTP 스캔/프로빙',
+    ssh_bruteforce: 'SSH 브루트포스',
+    secure_mods_unavailable: '보안 모드 로드 실패',
+    outdated_launcher: '구버전 런처',
+    heartbeat_ip_mismatch: '하트비트 IP 불일치',
+    multi_account: '다중 계정 의심',
+    ban_evasion: '밴 우회 의심',
+    brute_force: '반복 인증 실패',
+    integrity_failed: '모드 무결성 실패',
+    distribution_suspect: '유포 의심',
+    refresh_invalid: '토큰 갱신 실패',
+    refresh_duplicate: '중복 갱신 요청',
+    token_replay: '토큰 재사용 의심',
+    session_inactive: '런처 세션 종료'
+}
+
+function maskSecurityIp(ip) {
+    if (!ip) return '-'
+    const parts = String(ip).split('.')
+    if (parts.length === 4) return parts.slice(0, 3).join('.') + '.*'
+    return String(ip)
+}
+
+const SILENT_SECURITY_KINDS = new Set(['session_inactive', 'mod_api_token_invalid'])
+
+async function pollSecurityEvents() {
+    try {
+        const res = await fetch(config.backendUrl + '/v1/admin/security?notified=0&limit=20', {
+            headers: { Authorization: 'Bearer ' + config.adminKey }
+        })
+        if (!res.ok) return
+        const data = await res.json()
+        const ids = []
+        for (const ev of data.events || []) {
+            if (forumChannel == null) break
+            if (SILENT_SECURITY_KINDS.has(ev.kind)) {
+                // 세션 수명주기 이벤트는 대시보드에만 남기고 디스코드 스레드는 만들지 않는다.
+                ids.push(ev.id)
+                continue
+            }
+            let detail = {}
+            try { detail = JSON.parse(ev.detail_json || '{}') } catch (_) {}
+            const label = SECURITY_LABELS[ev.kind] || ev.kind
+            const embed = new EmbedBuilder()
+                .setTitle('보안 경보 · ' + label)
+                .setColor(ev.severity === 'high' ? 0xe5484d : 0xf0a000)
+                .addFields(
+                    { name: '닉네임', value: ev.nickname || '-', inline: true },
+                    { name: 'UUID', value: ev.uuid || '-', inline: true },
+                    { name: 'IP', value: maskSecurityIp(ev.ip), inline: true },
+                    { name: '유형', value: label, inline: true },
+                    { name: '심각도', value: ev.severity || '-', inline: true },
+                    { name: '시각', value: new Date(ev.created_at).toISOString(), inline: false },
+                    { name: '상세', value: JSON.stringify(detail).slice(0, 900) }
+                )
+                .setTimestamp(new Date(ev.created_at))
+            await forumChannel.threads.create({
+                name: ('[보안] ' + label + ' - ' + (ev.nickname || '알 수 없음')).slice(0, 90),
+                message: { embeds: [embed] }
+            })
+            ids.push(ev.id)
+        }
+        if (ids.length > 0) {
+            await fetch(config.backendUrl + '/v1/admin/security/notified', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + config.adminKey, 'content-type': 'application/json' },
+                body: JSON.stringify({ ids })
+            })
+        }
+    } catch (err) {
+        console.error('[bot] security poll failed:', err.message)
+    }
+}
+
 client.once(Events.ClientReady, async (readyClient) => {
     console.log(`[bot] 로그인: ${readyClient.user.tag}`)
 
@@ -396,6 +509,10 @@ client.once(Events.ClientReady, async (readyClient) => {
         }
         forumChannel = channel
         await ensureTags()
+        await syncDiscordMembers(readyClient)
+        setInterval(() => syncDiscordMembers(readyClient), 30 * 60 * 1000)
+        await pollSecurityEvents()
+        setInterval(pollSecurityEvents, 60 * 1000)
     } catch (err) {
         console.error('[bot] 포럼 채널 초기화 실패:', err.message)
         process.exit(1)

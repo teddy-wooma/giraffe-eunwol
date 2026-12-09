@@ -4,9 +4,22 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>은월 대시보드</title>
-    <link rel="stylesheet" href="/style.css?v=20261110h">
+    <link rel="stylesheet" href="/style.css?v=20261113r">
 </head>
 <body>
+<div id="jsError" style="display:none;position:fixed;z-index:99999;left:0;right:0;top:0;padding:10px 14px;background:#5b1113;color:#fff;font:13px/1.4 monospace;white-space:pre-wrap"></div>
+<script>
+(function () {
+    function show(message) {
+        var box = document.getElementById('jsError');
+        if (!box) return;
+        box.style.display = 'block';
+        box.textContent = 'JS ERROR: ' + message;
+    }
+    window.addEventListener('error', function (e) { show(e.message + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0)); });
+    window.addEventListener('unhandledrejection', function (e) { show('Promise: ' + (e.reason && e.reason.message ? e.reason.message : e.reason)); });
+})();
+</script>
 <header class="topbar">
     <div class="brand">
         <span class="moon">🌙</span>
@@ -39,7 +52,12 @@
         <button class="tab" data-tab="inactivity">미접 리포트</button>
         <button class="tab" data-tab="users">마을원</button>
         <button class="tab" data-tab="audit">로그</button>
-        <button class="tab" data-tab="blocked">차단 IP</button>
+        <a class="tab" href="/security.html" id="securityTab">보안 <span id="securityBadge" class="badge hidden">0</span></a>
+        <button class="tab" data-tab="reports">로그 신고</button>
+        <button class="tab" data-tab="notices">공지 기록</button>
+        <button class="tab" data-tab="giraffe">기린 모드</button>
+        <button class="tab" data-tab="groups">단톡방</button>
+        <button class="tab" data-tab="whispers">귓속말</button>
     </nav>
 
     <section class="panel active" id="panel-online">
@@ -51,8 +69,8 @@
             </div>
         </div>
         <table>
-            <thead><tr><th>닉네임</th><th>서버</th><th>차원</th><th>플레이</th><th>AFK</th><th>접속 시각</th></tr></thead>
-            <tbody id="onlineBody"><tr><td colspan="6" class="empty">불러오는 중…</td></tr></tbody>
+            <thead><tr><th>닉네임</th><th>서버</th><th>차원</th><th>플레이</th><th>AFK</th><th>레벨</th><th>스탯</th><th>마나</th><th>재화</th><th>접속 시각</th></tr></thead>
+            <tbody id="onlineBody"><tr><td colspan="10" class="empty">불러오는 중…</td></tr></tbody>
         </table>
     </section>
 
@@ -86,8 +104,8 @@
             <input id="userSearch" type="search" placeholder="닉네임 / UUID 검색">
         </div>
         <table>
-            <thead><tr><th>마을원</th><th>상태</th><th>미접</th><th>추방까지</th><th>총 플레이</th><th>세션</th><th>마지막 접속</th><th>처리</th></tr></thead>
-            <tbody id="usersBody"><tr><td colspan="8" class="empty">불러오는 중…</td></tr></tbody>
+            <thead><tr><th>마을원</th><th>UUID</th><th>상태</th><th>미접</th><th>추방까지</th><th>총 플레이</th><th>세션</th><th>마지막 접속</th><th>처리</th></tr></thead>
+            <tbody id="usersBody"><tr><td colspan="9" class="empty">불러오는 중…</td></tr></tbody>
         </table>
     </section>
 
@@ -96,23 +114,131 @@
             <h2>로그</h2>
             <button id="auditRefresh" class="ghost">새로고침</button>
         </div>
+        <div class="auditFilters" id="auditFilters">
+            <select id="auditActionFilter"><option value="">전체 작업</option></select>
+            <input id="auditActorFilter" type="search" placeholder="처리자">
+            <input id="auditFromFilter" type="datetime-local" step="60" title="시작 시각">
+            <span class="auditRangeSep">~</span>
+            <input id="auditToFilter" type="datetime-local" step="60" title="종료 시각">
+            <input id="auditQueryFilter" type="search" placeholder="상세 내용">
+            <button id="auditSearchButton" class="ghost">검색</button>
+            <button id="auditResetButton" class="ghost">초기화</button>
+        </div>
         <table>
             <thead><tr><th>시각</th><th>처리자</th><th>작업</th><th>대상</th><th>상세</th></tr></thead>
             <tbody id="auditBody"><tr><td colspan="5" class="empty">불러오는 중…</td></tr></tbody>
         </table>
     </section>
 
-    <section class="panel" id="panel-blocked">
+    <div id="wMenu" class="w-menu hidden">
+        <button id="wMenuEdit" class="w-menu-item">이 메시지 수정</button>
+        <button id="wMenuDelete" class="w-menu-item">이 메시지 삭제</button>
+    </div>
+    <section class="panel" id="panel-whispers">
         <div class="panel-head">
-            <h2>차단된 IP</h2>
-            <button id="blockedRefresh" class="ghost">새로고침</button>
+            <h2>귓속말 기록</h2>
+            <p class="muted">1분마다 자동 갱신됩니다.</p>
+        </div>
+        <div class="w-layout">
+            <div class="w-side">
+                <div class="w-side-head" id="wSideHead">마을원</div>
+                <div class="w-list" id="wList"></div>
+            </div>
+            <div class="w-split" id="wSplit" title="드래그해서 크기 조절"></div>
+            <div class="w-chat">
+                <div class="w-chat-head">
+                    <span id="wChatHead">마을원을 선택하세요</span>
+                    <button id="wDelete" class="ghost w-del hidden">모드에서 삭제</button>
+                </div>
+                <div class="w-messages" id="wMessages"></div>
+            </div>
+        </div>
+    </section>
+
+
+    <section class="panel" id="panel-groups">
+        <div class="panel-head">
+            <h2>단톡방</h2>
+            <p class="muted">5초마다 자동 갱신됩니다.</p>
+        </div>
+        <div class="w-layout">
+            <div class="w-side">
+                <div class="w-side-head" id="gSideHead">단톡방</div>
+                <div class="w-list" id="gList"></div>
+            </div>
+            <div class="w-split"></div>
+            <div class="w-chat">
+                <div class="w-chat-head">
+                    <span id="gChatHead">방을 선택하세요</span>
+                    <button id="gLoadMore" class="ghost w-load-more" type="button" hidden>이전 메시지 더 보기</button>
+                </div>
+                <div class="w-messages" id="gMessages"></div>
+            </div>
+        </div>
+    </section>
+    <section class="panel" id="panel-reports">
+        <div class="panel-head">
+            <h2>로그 신고</h2>
+            <button id="reportsRefresh" class="ghost">새로고침</button>
         </div>
         <table>
-            <thead><tr><th>IP</th><th>사유</th><th>차단 시각</th><th>처리</th></tr></thead>
-            <tbody id="blockedBody"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody>
+            <thead><tr><th>시각</th><th>닉네임 (디스코드)</th><th>런처</th><th>OS</th><th>처리</th></tr></thead>
+            <tbody id="reportsBody"><tr><td colspan="5" class="empty">불러오는 중…</td></tr></tbody>
         </table>
     </section>
+
+    <section class="panel" id="panel-notices">
+        <div class="panel-head">
+            <h2>공지 기록</h2>
+            <div class="panel-actions">
+                <span class="muted" id="noticesUpdated"></span>
+                <button id="noticesRefresh" class="ghost">새로고침</button>
+            </div>
+        </div>
+        <table>
+            <thead><tr><th>시각</th><th>종류</th><th>닉네임</th><th>내용</th></tr></thead>
+            <tbody id="noticesBody"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody>
+        </table>
+    </section>
+
+    <section class="panel" id="panel-giraffe">
+        <div class="panel-head">
+            <h2>기린 모드</h2>
+            <div class="panel-actions">
+                <span class="muted" id="giraffeUpdated"></span>
+                <button id="giraffeRefresh" class="ghost">새로고침</button>
+                <button id="giraffeUpdateBtn" class="action">업데이트</button>
+            </div>
+        </div>
+        <table>
+            <thead><tr><th>모드</th><th>현재 버전</th><th>최신 버전</th><th>상태</th></tr></thead>
+            <tbody id="giraffeBody"><tr><td colspan="4" class="empty">불러오는 중…</td></tr></tbody>
+        </table>
+    </section>
+
 </main>
+
+
+    <div id="jobModal" class="reportModal">
+        <div class="reportCard">
+            <div class="reportHead">
+                <h3 id="jobTitle">직업 레벨 상세</h3>
+                <button id="jobClose" class="ghost">닫기</button>
+            </div>
+            <div id="jobBody" class="reportBody"></div>
+        </div>
+    </div>
+
+    <div id="reportModal" class="reportModal">
+        <div class="reportCard">
+            <div class="reportHead">
+                <h3 id="reportTitle">로그 리포트</h3>
+                <button id="reportDownload" class="ghost">MD 다운로드</button>
+                <button id="reportClose" class="ghost">닫기</button>
+            </div>
+            <pre id="reportBody" class="reportBody"></pre>
+        </div>
+    </div>
 
 <div id="drawer" class="drawer hidden">
     <div class="drawer-card">
@@ -134,6 +260,30 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=20261110i"></script>
+<script src="/app.js?v=20261124b"></script>
+<script>
+(async function () {
+    try {
+        const res = await fetch('/api/security/badge', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.badge > 0) {
+            const badge = document.getElementById('securityBadge');
+            badge.textContent = data.badge;
+            badge.classList.remove('hidden');
+        }
+    } catch (_) {}
+    setInterval(async function () {
+        try {
+            const res = await fetch('/api/security/badge', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            const badge = document.getElementById('securityBadge');
+            if (data.badge > 0) { badge.textContent = data.badge; badge.classList.remove('hidden'); }
+            else { badge.classList.add('hidden'); }
+        } catch (_) {}
+    }, 15000);
+})();
+</script>
 </body>
 </html>
