@@ -24,6 +24,26 @@
                         <span><%- lang('loginOptions.loginWithMojang') %></span>
                     </button>
                 </div>
+                <div class="loginOptionButtonContainer">
+                    <button id="loginOptionBrowser" class="loginOptionButton">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <circle cx="12" cy="12" r="9"></circle>
+                            <path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path>
+                        </svg>
+                        <span><%- lang('loginOptions.loginWithBrowser') %></span>
+                    </button>
+                </div>
+            </div>
+            <div id="browserLoginPanel" style="display: none;">
+                <h3><%- lang('loginOptions.browserLoginTitle') %></h3>
+                <p><%- lang('loginOptions.browserLoginDesc') %></p>
+                <input id="browserLoginCode" type="text" autocomplete="off" spellcheck="false"
+                       placeholder="<%- lang('loginOptions.browserLoginPlaceholder') %>">
+                <div id="browserLoginActions">
+                    <button id="browserLoginSubmit"><%- lang('loginOptions.browserLoginSubmit') %></button>
+                    <button id="browserLoginCancel"><%- lang('loginOptions.browserLoginCancel') %></button>
+                </div>
+                <div id="browserLoginStatus" role="status"></div>
             </div>
             <div id="loginOptionCancelContainer" style="display: none;">
                 <button id="loginOptionCancelButton"><%- lang('loginOptions.cancelButton') %></button>

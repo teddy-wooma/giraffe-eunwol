@@ -94,7 +94,7 @@ DB_PATH=/var/lib/eunwol/eunwol.sqlite
 JWT_SECRET=<위에서 생성한 값>
 ADMIN_API_KEY=<위에서 생성한 값>
 MIN_LAUNCHER_VERSION=1.0.0
-SERVER_ADDRESS=giraffemc.com
+SERVER_ADDRESS=wooma.kro.kr
 SERVER_PORT=25565
 DEV_ALLOW_FAKE_TOKEN=0
 ```

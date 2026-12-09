@@ -66,6 +66,99 @@ async function reportSecurity(kind, detail) {
     } catch (_) { /* ignore */ }
 }
 
+const SECURE_MOD_CACHE_VERSION = 1
+
+function secureModCachePath(file) {
+    // 파일 내용(암호문 sha256)이 같으면 재사용하고, 내용이 바뀌면
+    // 자동으로 다른 경로가 되어 새로 다운로드된다.
+    const name = path.basename(file.file.replace(/\.enc$/, ''))
+    if (!name || name === '.' || name === '..') {
+        throw new Error('보안 모드 파일명이 올바르지 않습니다: ' + file.file)
+    }
+    return path.join(app.getPath('userData'), 'secure-mods', 'cache', file.sha256, name)
+}
+
+function hashFile(filePath) {
+    return new Promise((resolve, reject) => {
+        const hash = crypto.createHash('sha256')
+        const stream = fs.createReadStream(filePath)
+        stream.on('data', (chunk) => hash.update(chunk))
+        stream.on('end', () => resolve(hash.digest('hex')))
+        stream.on('error', reject)
+    })
+}
+
+function readCacheMeta(metaPath) {
+    try {
+        return JSON.parse(fs.readFileSync(metaPath, 'utf8'))
+    } catch (_) {
+        return null
+    }
+}
+
+function writeCacheMeta(metaPath, meta) {
+    const tmp = metaPath + '.tmp-' + process.pid + '-' + Date.now()
+    fs.writeFileSync(tmp, JSON.stringify(meta))
+    try { fs.rmSync(metaPath, { force: true }) } catch (err) { if (err.code !== 'ENOENT') console.warn('[backend] cache meta cleanup skipped:', err.message) }
+    fs.renameSync(tmp, metaPath)
+}
+
+async function isCachedSecureMod(target, metaPath, file) {
+    if (!fs.existsSync(target)) return false
+    const meta = readCacheMeta(metaPath)
+    if (meta == null) return false
+    if (meta.version !== SECURE_MOD_CACHE_VERSION) return false
+    if (meta.encryptedSha256 !== file.sha256) return false
+    if (meta.file !== path.basename(file.file)) return false
+    try {
+        const stat = fs.statSync(target)
+        if (stat.size !== meta.plainSize) return false
+        const digest = await hashFile(target)
+        return digest === meta.plainSha256
+    } catch (_) {
+        return false
+    }
+}
+
+async function downloadSecureMod(file, key, target, metaPath) {
+    const encRes = await fetch(apiUrl('/secure-mods/' + encodeURIComponent(file.file) + '?v=' + encodeURIComponent(file.sha256)), { signal: AbortSignal.timeout(600000) })
+    if (!encRes.ok) throw new Error('보안 모드 다운로드 실패: ' + file.file)
+    const payload = Buffer.from(await encRes.arrayBuffer())
+    const digest = crypto.createHash('sha256').update(payload).digest('hex')
+    if (digest !== file.sha256) {
+        await reportSecurity('integrity_failed', { file: file.file, reason: 'sha256_mismatch' })
+        throw new Error('보안 모드 무결성 검증 실패: ' + file.file)
+    }
+
+    const nonce = payload.subarray(8, 20)
+    const tag = payload.subarray(20, 36)
+    const body = payload.subarray(36)
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce)
+    decipher.setAuthTag(tag)
+    let plain
+    try {
+        plain = Buffer.concat([decipher.update(body), decipher.final()])
+    } catch (err) {
+        await reportSecurity('integrity_failed', { file: file.file, reason: 'decrypt_failed' })
+        throw err
+    }
+
+    const plainSha256 = crypto.createHash('sha256').update(plain).digest('hex')
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    const tmp = target + '.tmp-' + process.pid + '-' + Date.now()
+    fs.writeFileSync(tmp, plain)
+    try { fs.rmSync(target, { force: true }) } catch (err) { if (err.code !== 'ENOENT') console.warn('[backend] cache target cleanup skipped:', err.message) }
+    fs.renameSync(tmp, target)
+    writeCacheMeta(metaPath, {
+        version: SECURE_MOD_CACHE_VERSION,
+        file: path.basename(file.file),
+        encryptedSha256: file.sha256,
+        plainSha256,
+        plainSize: plain.length
+    })
+    return plainSha256
+}
+
 async function ensureSecureMods() {
     await flushSecurity()
     if (state.sessionToken == null) {
@@ -90,39 +183,27 @@ async function ensureSecureMods() {
     if (expected !== actual) throw new Error('보안 모드 목록 서명이 올바르지 않습니다.')
 
     const manifest = JSON.parse(manifestText)
-    const cacheDir = path.join(app.getPath('userData'), 'secure-mods',
-        crypto.createHash('sha256').update(manifestText).digest('hex').slice(0, 16))
-    fs.mkdirSync(cacheDir, { recursive: true })
+    fs.mkdirSync(path.join(app.getPath('userData'), 'secure-mods', 'cache'), { recursive: true })
 
-    let count = 0
+    const startedAt = Date.now()
+    let downloaded = 0
+    let reused = 0
     const jars = []
     for (const file of manifest.files) {
-        const target = path.join(cacheDir, file.file.replace(/\.enc$/, ''))
-        const encRes = await fetch(apiUrl('/secure-mods/' + encodeURIComponent(file.file) + '?v=' + encodeURIComponent(file.sha256)), { signal: AbortSignal.timeout(600000) })
-        if (!encRes.ok) throw new Error('보안 모드 다운로드 실패: ' + file.file)
-        const payload = Buffer.from(await encRes.arrayBuffer())
-        const digest = crypto.createHash('sha256').update(payload).digest('hex')
-        if (digest !== file.sha256) {
-            await reportSecurity('integrity_failed', { file: file.file, reason: 'sha256_mismatch' })
-            throw new Error('보안 모드 무결성 검증 실패: ' + file.file)
+        const target = secureModCachePath(file)
+        const metaPath = target + '.meta.json'
+        if (await isCachedSecureMod(target, metaPath, file)) {
+            reused++
+            jars.push(target)
+            continue
         }
 
-        const nonce = payload.subarray(8, 20)
-        const tag = payload.subarray(20, 36)
-        const body = payload.subarray(36)
-        const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce)
-        decipher.setAuthTag(tag)
-        let plain
-        try {
-            plain = Buffer.concat([decipher.update(body), decipher.final()])
-        } catch (err) {
-            await reportSecurity('integrity_failed', { file: file.file, reason: 'decrypt_failed' })
-            throw err
-        }
-        fs.writeFileSync(target, plain)
+        await downloadSecureMod(file, key, target, metaPath)
+        downloaded++
         jars.push(target)
-        count++
     }
+
+    console.log(`[backend] secure mods ready: ${reused} reused, ${downloaded} downloaded, ${Date.now() - startedAt}ms`)
 
     const localChat = process.env.EUNWOL_LOCAL_CHAT_JAR
     if (localChat && fs.existsSync(localChat)) {
@@ -132,7 +213,7 @@ async function ensureSecureMods() {
             console.log('[backend] local chat jar injected:', localChat)
         }
     }
-    return { dir: cacheDir, count, jars }
+    return { dir: path.join(app.getPath('userData'), 'secure-mods', 'cache'), count: jars.length, reused, downloaded, jars }
 }
 
 function markIntentionalQuit() {
@@ -394,16 +475,7 @@ function register() {
             const capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'))
             let url = String(capture.url || '').split('#')[0]
             let hash = String(capture.hash || '').toLowerCase()
-            try {
-                const sharedRes = await fetch(apiUrl('/v1/resourcepack'), { signal: AbortSignal.timeout(10000) })
-                if (sharedRes.ok) {
-                    const shared = await sharedRes.json()
-                    if (shared && shared.pack && shared.pack.url && shared.pack.hash) {
-                        url = String(shared.pack.url).split('#')[0]
-                        hash = String(shared.pack.hash).toLowerCase()
-                    }
-                }
-            } catch (_) { }
+            // 기린 서버가 준 리소스팩만 사용한다. 공용/외부 팩 fallback은 사용하지 않는다.
             if (!url || !hash) return { ok: true, built: false, reason: 'invalid_capture' }
 
             const resourceDir = path.join(instanceDir, 'resourcepacks')
@@ -497,7 +569,7 @@ function register() {
             let current = {}
             try { current = JSON.parse(fs.readFileSync(updaterConfig, 'utf8')) } catch (_) { }
             current.enabled = false
-            current.manifestUrl = current.manifestUrl || 'http://giraffemc.com:8090/manifest.json'
+            current.manifestUrl = current.manifestUrl || 'http://wooma.kro.kr:8090/manifest.json'
             fs.writeFileSync(updaterConfig, JSON.stringify(current, null, 2) + '\n', 'utf8')
         } catch (err) {
             console.error('[backend] giraffe updater config failed:', err.message)

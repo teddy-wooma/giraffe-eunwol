@@ -4,10 +4,10 @@
         {
             "id": "eunwol",
             "name": "은월",
-            "description": "기린월드 · giraffemc.com",
+            "description": "기린월드 · wooma.kro.kr",
             "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij4KPGRlZnM+PHJhZGlhbEdyYWRpZW50IGlkPSJnIiBjeD0iNDIlIiBjeT0iMzglIiByPSI3MCUiPgo8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyZTQ0NjgiLz48c3RvcCBvZmZzZXQ9IjAuNiIgc3RvcC1jb2xvcj0iIzE4MjYzZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA3MGIxNCIvPgo8L3JhZGlhbEdyYWRpZW50PjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIHJ4PSIyNiIgZmlsbD0idXJsKCNnKSIvPgo8Y2lyY2xlIGN4PSI2NCIgY3k9IjY0IiByPSI0NyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZTZlZWZjIiBzdHJva2Utb3BhY2l0eT0iMC44NSIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KPHBhdGggZD0iTTc4IDMwYTM2IDM2IDAgMSAwIDAgNjggMzAgMzAgMCAxIDEgMC02OHoiIGZpbGw9IiNlOWYxZmMiLz4KPGNpcmNsZSBjeD0iNDQiIGN5PSI0MiIgcj0iMS44IiBmaWxsPSIjZGZlOWY3Ii8+CjxjaXJjbGUgY3g9IjkyIiBjeT0iNTYiIHI9IjEuNCIgZmlsbD0iI2RmZTlmNyIvPgo8Y2lyY2xlIGN4PSI4NiIgY3k9IjkyIiByPSIxLjYiIGZpbGw9IiNkZmU5ZjciLz4KPC9zdmc+",
             "version": "1.0.0",
-            "address": "giraffemc.com",
+            "address": "wooma.kro.kr",
             "minecraftVersion": "26.2",
             "mainServer": true,
             "autoconnect": true,
@@ -95,8 +95,8 @@
                             "name": "Fabric (version.json)",
                             "type": "VersionManifest",
                             "artifact": {
-                                "size": 2778,
-                                "MD5": "b2e82ece2780e90a3e928462eb9058c2",
+                                "size": 2838,
+                                "MD5": "e53e272bc61569c36d5b2875bd8c240d",
                                 "url": "https://meta.fabricmc.net/v2/versions/loader/26.2/0.20.1/profile/json"
                             }
                         }
@@ -173,63 +173,13 @@
                     }
                 },
                 {
-                    "id": "generated:mozzitrigger:1.3.2+26.2",
-                    "name": "Mozzi Trigger 1.3.2+26.2",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 39111,
-                        "MD5": "588854a571ab151f66b6c9e6134b0af3",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/MozziTrigger-1.3.2+26.2.jar"
-                    }
-                },
-                {
-                    "id": "generated:gfactionbar:3.4.0+26.2",
-                    "name": "gfActionbar 3.4.0+26.2",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 43296,
-                        "MD5": "6cb798146ce432700ef8e8c4bfa7adad",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/gfactionbar-3.4.0+26.2.jar"
-                    }
-                },
-                {
-                    "id": "generated:aquaticlog:2.0.0+26.2",
-                    "name": "Aquatic Log 2.0.0+26.2",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 18149,
-                        "MD5": "41d0ded36758146dc52d5a23900c1ffb",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/aquaticlog-2.0.0+26.2.jar"
-                    }
-                },
-                {
                     "id": "generated:dawn:0.2.6",
                     "name": "Dawn Loader 0.2.6",
                     "type": "FabricMod",
                     "artifact": {
                         "size": 21493,
                         "MD5": "c87f290800d5210df32e086463789319",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/dawn-standalone.jar"
-                    }
-                },
-                {
-                    "id": "generated:eunwol-telemetry:0.2.0",
-                    "name": "Eunwol Telemetry 0.2.0",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 9252,
-                        "MD5": "2d35d1ffd9e600895a8d4d5734e28087",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/eunwol-telemetry.jar"
-                    }
-                },
-                {
-                    "id": "generated:eunwol-minimap-icons:1.0.0+26.2",
-                    "name": "Eunwol Core - Minimap Icons 1.0.0",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 5643,
-                        "MD5": "6241c22dd7c4d975cd3a73e5208bdf66",
-                        "url": "https://raw.githubusercontent.com/teddy-wooma/giraffe-eunwol/main/dist-mods/eunwol-minimap-icons-1.0.0+26.2.jar"
+                        "url": "https://eunwol.duckdns.org/dist-mods/dawn-standalone.jar"
                     }
                 },
                 {
@@ -323,6 +273,26 @@
                     }
                 },
                 {
+                    "id": "generated:litematica:26.2-0.28.8",
+                    "name": "Litematica 0.28.8",
+                    "type": "FabricMod",
+                    "artifact": {
+                        "size": 1929569,
+                        "MD5": "a265ee322dee8f51e7d1a5414a342680",
+                        "url": "https://eunwol.duckdns.org/dist-mods/litematica-fabric-26.2-0.28.8.jar"
+                    }
+                },
+                {
+                    "id": "generated:axiom:6.1.5+26.2",
+                    "name": "Axiom 6.1.5",
+                    "type": "FabricMod",
+                    "artifact": {
+                        "size": 46961558,
+                        "MD5": "3a9c6ce37cd7ef2813c193eb8ba42e79",
+                        "url": "https://eunwol.duckdns.org/dist-mods/Axiom-6.1.5-for-MC26.2.jar"
+                    }
+                },
+                {
                     "id": "generated:malilib:0.29.6",
                     "name": "MaLiLib 0.29.6",
                     "type": "FabricMod",
@@ -360,16 +330,6 @@
                         "size": 1484601,
                         "MD5": "ffa8a29ec5a37d8701e0ea921780d020",
                         "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/W8qSt5Gs/xaeroworldmap-fabric-26.2-1.47.2.jar"
-                    }
-                },
-                {
-                    "id": "generated:koreanchat:1.6",
-                    "name": "KoreanChat 1.6",
-                    "type": "FabricMod",
-                    "artifact": {
-                        "size": 43886,
-                        "MD5": "1b20c3aa66651f771d62c7378ff18cd4",
-                        "url": "https://cdn.modrinth.com/data/b6DSxiIM/versions/wTkcKegs/KoreanChat-1.6.jar"
                     }
                 },
                 {

@@ -92,7 +92,7 @@ POST /v1/launcher/session/start
   "sessionToken": "jwt...",
   "modToken": "jwt...",
   "user": { "uuid": "8e99...", "nickname": "_Lunariss_" },
-  "server": { "address": "giraffemc.com", "port": 25565 },
+  "server": { "address": "wooma.kro.kr", "port": 25565 },
   "minLauncherVersion": "1.0.0"
 }
 ```
@@ -187,7 +187,7 @@ Authorization: Bearer <modToken>
 
 ```json
 {
-  "serverAddress": "giraffemc.com",
+  "serverAddress": "wooma.kro.kr",
   "dimension": "minecraft:overworld",
   "joinedAt": "2026-11-10T05:20:00Z"
 }
