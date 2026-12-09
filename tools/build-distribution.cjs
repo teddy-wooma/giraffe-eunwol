@@ -131,7 +131,8 @@ const CONFIG = {
         {
             id: 'generated:dawn:0.2.6',
             name: 'Dawn Loader 0.2.6',
-            file: 'dist-mods/dawn-standalone.jar'
+            file: 'dist-mods/dawn-standalone.jar',
+            required: { value: false, def: true }
         },
         {
             id: 'generated:eunwol-telemetry:0.2.0',
@@ -408,7 +409,8 @@ async function main() {
             id: mod.id,
             name: mod.name,
             type: 'FabricMod',
-            artifact
+            artifact,
+            ...(mod.required ? { required: mod.required } : {})
         })
     }
 
