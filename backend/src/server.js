@@ -312,6 +312,8 @@ function ensureModAuthTables(db) {
             ver                 INTEGER DEFAULT 0,
             previous_ver        INTEGER,
             grace_until         TEXT,
+            parent_sid          TEXT,
+            client_id           TEXT,
             revoked             INTEGER DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS refresh_requests (
@@ -330,6 +332,12 @@ function ensureModAuthTables(db) {
     }
     if (!columns.has('grace_until')) {
         db.exec('ALTER TABLE mod_sessions ADD COLUMN grace_until TEXT')
+    }
+    if (!columns.has('parent_sid')) {
+        db.exec('ALTER TABLE mod_sessions ADD COLUMN parent_sid TEXT')
+    }
+    if (!columns.has('client_id')) {
+        db.exec('ALTER TABLE mod_sessions ADD COLUMN client_id TEXT')
     }
 
     db.exec(`
@@ -447,6 +455,46 @@ function issueTokens(config, user, sessionId, db) {
             config.jwtSecret,
             config.ttl.launcher
         ),
+        modToken: accessToken,
+        refreshToken,
+        modExpiresAt: new Date(now + config.ttl.mod * 1000).toISOString()
+    }
+}
+
+function issueChildTokens(config, user, parentSid, hwid, clientId, db) {
+    ensureModAuthTables(db)
+
+    const now = Date.now()
+    const nowAt = new Date(now).toISOString()
+    const sessionId = newId()
+    const ver = 0
+    const jti = crypto.randomUUID()
+    const accessToken = signModAccessToken(config, user, sessionId, hwid, ver, jti)
+    const refreshToken = newRefreshToken()
+    const refreshExpiresAt = new Date(now + MOD_REFRESH_TTL_MS).toISOString()
+    const absoluteExpiresAt = new Date(now + MOD_ABSOLUTE_TTL_MS).toISOString()
+
+    db.prepare(
+        `INSERT INTO mod_sessions
+         (id, uuid, hwid, access_jti, refresh_hash, refresh_expires_at, absolute_expires_at,
+          last_refresh_at, ver, revoked, parent_sid, client_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+        sessionId,
+        user.uuid,
+        hwid || null,
+        jti,
+        hashRefreshToken(config, refreshToken),
+        refreshExpiresAt,
+        absoluteExpiresAt,
+        nowAt,
+        ver,
+        parentSid || null,
+        clientId || null
+    )
+
+    return {
+        sessionId,
         modToken: accessToken,
         refreshToken,
         modExpiresAt: new Date(now + config.ttl.mod * 1000).toISOString()
@@ -669,6 +717,42 @@ async function launcherSessionEnd(ctx) {
 // 모드 핸들러
 // -----------------------------------------------------------------------------
 
+async function modSessionChild(ctx) {
+    const { db, config, body } = ctx
+    const payload = verifyOrThrow(getBearer(ctx.req), config.jwtSecret, 'launcher')
+    const user = db.prepare('SELECT * FROM users WHERE uuid = ?').get(payload.sub)
+    if (user == null || isBanned(db, user)) {
+        throw new ApiError(403, 'BANNED', '사용할 수 없는 계정입니다.')
+    }
+    const clientId = typeof body.clientId === 'string' ? body.clientId.trim() : ''
+    if (!clientId || clientId.length > 120) {
+        throw new ApiError(400, 'BAD_REQUEST', 'clientId가 필요합니다.')
+    }
+
+    // 같은 런처가 만든 자식 세션이 너무 많이 쌓이지 않도록 제한한다.
+    const active = db.prepare(
+        `SELECT COUNT(*) AS n FROM mod_sessions
+         WHERE parent_sid = ? AND revoked = 0 AND absolute_expires_at > ?`
+    ).get(payload.sid, nowIso())
+    if (Number(active.n) >= 8) {
+        throw new ApiError(429, 'TOO_MANY_SESSIONS', '동시에 실행할 수 있는 게임 세션 수를 초과했습니다.')
+    }
+
+    const launcherSession = db.prepare('SELECT hwid_hash FROM launcher_sessions WHERE id = ?').get(payload.sid)
+    const hwid = launcherSession != null ? launcherSession.hwid_hash : null
+    const tokens = issueChildTokens(config, user, payload.sid, hwid, clientId, db)
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            sessionId: tokens.sessionId,
+            modToken: tokens.modToken,
+            refreshToken: tokens.refreshToken,
+            modExpiresAt: tokens.modExpiresAt
+        }
+    }
+}
+
 async function modSessionStart(ctx) {
     const { db, config, body } = ctx
     const payload = verifyOrThrow(getBearer(ctx.req), config.jwtSecret, 'mod')
@@ -775,14 +859,20 @@ async function modVerify(ctx) {
         throw new ApiError(403, 'PENDING', '?뱀씤 ?湲?以묒엯?덈떎.')
     }
     if (payload.sid != null) {
-        const session = db.prepare('SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?').get(payload.sid)
-        const heartbeatCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString()
-        if (session == null || session.ended_at != null || session.last_heartbeat_at == null || session.last_heartbeat_at < heartbeatCutoff) {
-            throw new ApiError(401, 'SESSION_INACTIVE', '런처가 종료되어 모드 인증이 만료되었습니다.')
+        // 자식 세션은 런처가 종료된 뒤에도 게임이 독립적으로 갱신할 수 있다.
+        const modSession = db.prepare(
+            'SELECT ver, previous_ver, grace_until, revoked, parent_sid FROM mod_sessions WHERE id = ?'
+        ).get(payload.sid)
+        const isChildSession = modSession != null && modSession.parent_sid != null
+        if (!isChildSession) {
+            const session = db.prepare('SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?').get(payload.sid)
+            const heartbeatCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+            if (session == null || session.ended_at != null || session.last_heartbeat_at == null || session.last_heartbeat_at < heartbeatCutoff) {
+                throw new ApiError(401, 'SESSION_INACTIVE', '런처가 종료되어 모드 인증이 만료되었습니다.')
+            }
         }
 
         // refresh 회전으로 세션 ver 가 올라간 뒤에는 이전 access JWT 를 무효화한다.
-        const modSession = db.prepare('SELECT ver, previous_ver, grace_until, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
         if (modSession != null && !isModTokenVersionAllowed(modSession, payload.ver, Date.now())) {
             const tokenVer = payload.ver == null ? 0 : Number(payload.ver)
             securityEvent(db, 'session_inactive', 'warn', {
@@ -972,24 +1062,27 @@ async function modRefresh(ctx) {
         }
     }
 
-    // 런처 세션이 살아 있어야만 갱신할 수 있다.
-    const launcherSession = db.prepare(
-        'SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?'
-    ).get(session.id)
-    const heartbeatCutoff = new Date(nowMs - 10 * 60 * 1000).toISOString()
-    if (
-        launcherSession == null ||
-        launcherSession.ended_at != null ||
-        launcherSession.last_heartbeat_at == null ||
-        launcherSession.last_heartbeat_at < heartbeatCutoff
-    ) {
-        securityEvent(db, 'session_inactive', 'warn', {
-            uuid: user.uuid,
-            nickname: user.nickname,
-            ip,
-            detail: { path: '/v1/mod/refresh', sessionId: session.id }
-        })
-        throw new ApiError(401, 'SESSION_INACTIVE', '런처가 종료되어 모드 인증을 갱신할 수 없습니다.')
+    // 부모 세션은 런처 heartbeat가 살아 있어야 하지만,
+    // 자식 세션은 게임이 detached로 실행될 수 있으므로 독립적으로 갱신한다.
+    if (session.parent_sid == null) {
+        const launcherSession = db.prepare(
+            'SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?'
+        ).get(session.id)
+        const heartbeatCutoff = new Date(nowMs - 10 * 60 * 1000).toISOString()
+        if (
+            launcherSession == null ||
+            launcherSession.ended_at != null ||
+            launcherSession.last_heartbeat_at == null ||
+            launcherSession.last_heartbeat_at < heartbeatCutoff
+        ) {
+            securityEvent(db, 'session_inactive', 'warn', {
+                uuid: user.uuid,
+                nickname: user.nickname,
+                ip,
+                detail: { path: '/v1/mod/refresh', sessionId: session.id }
+            })
+            throw new ApiError(401, 'SESSION_INACTIVE', '런처가 종료되어 모드 인증을 갱신할 수 없습니다.')
+        }
     }
 
     // 이미 회전에 사용된 refreshToken 이 다시 왔는지 판정한다.
@@ -1441,13 +1534,18 @@ function authenticateModRequest(ctx) {
 
     // modVerify 와 동일하게 런처 세션/refresh 회전 상태를 확인한다.
     if (payload.sid != null) {
-        const session = db.prepare('SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?').get(payload.sid)
-        const heartbeatCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString()
-        if (session == null || session.ended_at != null || session.last_heartbeat_at == null || session.last_heartbeat_at < heartbeatCutoff) {
-            rejectToken('session_inactive', '런처가 종료되어 모드 인증이 만료되었습니다.')
+        const modSession = db.prepare(
+            'SELECT ver, previous_ver, grace_until, revoked, parent_sid FROM mod_sessions WHERE id = ?'
+        ).get(payload.sid)
+        const isChildSession = modSession != null && modSession.parent_sid != null
+        if (!isChildSession) {
+            const session = db.prepare('SELECT ended_at, last_heartbeat_at FROM launcher_sessions WHERE id = ?').get(payload.sid)
+            const heartbeatCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString()
+            if (session == null || session.ended_at != null || session.last_heartbeat_at == null || session.last_heartbeat_at < heartbeatCutoff) {
+                rejectToken('session_inactive', '런처가 종료되어 모드 인증이 만료되었습니다.')
+            }
         }
 
-        const modSession = db.prepare('SELECT ver, previous_ver, grace_until, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
         if (modSession != null && !isModTokenVersionAllowed(modSession, payload.ver, Date.now())) {
             rejectToken('session_revoked', '모드 인증이 갱신되었습니다. 다시 인증해 주세요.')
         }
@@ -2105,6 +2203,7 @@ const routes = [
     ['POST', /^\/v1\/launcher\/heartbeat$/, launcherHeartbeat, false],
     ['POST', /^\/v1\/launcher\/session\/end$/, launcherSessionEnd, false],
 
+    ['POST', /^\/v1\/mod\/session\/child$/, modSessionChild, false],
     ['POST', /^\/v1\/mod\/session\/start$/, modSessionStart, false],
     ['GET', /^\/v1\/mod\/emotes$/, modEmotes, false],
     ['GET', /^\/v1\/mod\/key$/, modKey, false],

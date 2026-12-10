@@ -109,6 +109,36 @@ async function main() {
     assert.ok(sessionToken && modToken)
     console.log('[test] approved session issued')
 
+    // 6-1) 게임 실행별 자식 세션은 서로 독립적이어야 한다.
+    const childA = await call('POST', '/v1/mod/session/child', {
+        token: sessionToken,
+        body: { clientId: 'smoke-child-a' }
+    })
+    const childB = await call('POST', '/v1/mod/session/child', {
+        token: sessionToken,
+        body: { clientId: 'smoke-child-b' }
+    })
+    assert.equal(childA.status, 200, JSON.stringify(childA.json))
+    assert.equal(childB.status, 200, JSON.stringify(childB.json))
+    assert.notEqual(childA.json.sessionId, childB.json.sessionId)
+
+    res = await call('POST', '/v1/mod/verify', { token: childA.json.modToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    res = await call('POST', '/v1/mod/verify', { token: childB.json.modToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    const childRefreshA = await call('POST', '/v1/mod/refresh', {
+        token: childA.json.modToken,
+        body: {
+            refreshToken: childA.json.refreshToken,
+            hwid: 'smoke-child-hwid',
+            idempotencyKey: 'smoke-child-refresh-' + Date.now()
+        }
+    })
+    assert.equal(childRefreshA.status, 200, JSON.stringify(childRefreshA.json))
+    res = await call('POST', '/v1/mod/verify', { token: childB.json.modToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    console.log('[test] child sessions issued independently')
+
     // 7) 하트비트
     res = await call('POST', '/v1/launcher/heartbeat', {
         token: sessionToken,
