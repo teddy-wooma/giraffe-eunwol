@@ -631,6 +631,28 @@ async function flushSecurity() {
     } catch (_) { /* ignore */ }
 }
 
+async function createGameSession(sessionToken) {
+    const token = sessionToken || state.sessionToken
+    if (!token) return { ok: false, error: 'launcher session missing' }
+    try {
+        const res = await request('POST', '/v1/mod/session/child', {
+            token,
+            body: { clientId: crypto.randomUUID() }
+        })
+        if (res.http === 200 && res.body != null && res.body.modToken != null) {
+            return {
+                ok: true,
+                sessionId: res.body.sessionId,
+                modToken: res.body.modToken,
+                refreshToken: res.body.refreshToken || null
+            }
+        }
+        return { ok: false, http: res.http, error: res.body && res.body.message ? res.body.message : 'child session failed' }
+    } catch (err) {
+        return { ok: false, error: err.message }
+    }
+}
+
 function register() {
     ipcMain.handle('backend:sessionStart', async (_event, payload) => {
         const accessToken = payload && payload.accessToken
@@ -681,6 +703,10 @@ function register() {
         } catch (err) {
             return { ok: false, error: err.message }
         }
+    })
+
+    ipcMain.handle('backend:gameSession', async (_event, sessionToken) => {
+        return await createGameSession(sessionToken)
     })
 
     ipcMain.handle('backend:buildGiraffePack', async (_event, instanceDir) => {
@@ -826,6 +852,7 @@ function register() {
 
     ipcMain.handle('backend:telemetry', async () => ({
         backendUrl: state.baseUrl,
+        sessionToken: state.sessionToken,
         modToken: state.modToken,
         refreshToken: state.refreshToken
     }))

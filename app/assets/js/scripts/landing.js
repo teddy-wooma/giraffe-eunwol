@@ -889,9 +889,11 @@ async function dlAsync(login = true, slot = null) {
         } catch (_) { /* ignore */ }
         let slotModToken = null
         let slotRefreshToken = null
+        let slotSessionToken = null
         if (slot == null) {
             slotModToken = telemetryInfo != null ? telemetryInfo.modToken : null
             slotRefreshToken = telemetryInfo != null ? telemetryInfo.refreshToken : null
+            slotSessionToken = telemetryInfo != null ? telemetryInfo.sessionToken : null
         } else {
             const slotAccount = dualAccountFor(slot)
             if (slotAccount == null || slotAccount.accessToken == null) {
@@ -910,6 +912,23 @@ async function dlAsync(login = true, slot = null) {
             }
             slotModToken = session.modToken
             slotRefreshToken = session.refreshToken || null
+            slotSessionToken = session.sessionToken || null
+        }
+
+        // 게임 실행마다 독립된 자식 세션을 발급한다.
+        // 실패하면 기존 부모 토큰으로 fallback한다.
+        if (slotSessionToken != null) {
+            try {
+                const child = await require('electron').ipcRenderer.invoke('backend:gameSession', slotSessionToken)
+                if (child != null && child.ok === true && child.modToken != null) {
+                    slotModToken = child.modToken
+                    slotRefreshToken = child.refreshToken || null
+                } else {
+                    console.warn('[backend] child session failed, using parent token:', child && child.error)
+                }
+            } catch (err) {
+                console.warn('[backend] child session invocation failed:', err.message)
+            }
         }
         let pb = new ProcessBuilder(serv, versionData, modLoaderData, authUser, remote.app.getVersion(), instanceDir,
             slotModToken,
