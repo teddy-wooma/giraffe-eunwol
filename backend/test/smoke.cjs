@@ -105,6 +105,7 @@ async function main() {
     assert.equal(res.json.server.address, 'giraffemc.com')
     const sessionToken = res.json.sessionToken
     const modToken = res.json.modToken
+    const modRefreshToken = res.json.refreshToken
     assert.ok(sessionToken && modToken)
     console.log('[test] approved session issued')
 
@@ -206,6 +207,33 @@ async function main() {
         body: { minecraftAccessToken: 'not-a-real-token' }
     })
     assertError(res, 401, 'INVALID_TOKEN')
+
+    // 18) refresh 직후 이전 ver 60초 grace
+    res = await call('POST', '/v1/mod/refresh', {
+        token: modToken,
+        body: {
+            refreshToken: modRefreshToken,
+            hwid: 'test-hwid',
+            idempotencyKey: 'smoke-refresh-' + Date.now()
+        }
+    })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    const refreshedModToken = res.json.accessToken
+    assert.ok(refreshedModToken)
+
+    res = await call('POST', '/v1/mod/verify', { token: modToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    res = await call('POST', '/v1/mod/verify', { token: refreshedModToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    console.log('[test] refresh previous-ver grace allowed')
+
+    db.prepare('UPDATE mod_sessions SET grace_until = ? WHERE uuid = ?')
+        .run(new Date(Date.now() - 1000).toISOString(), UUID)
+    res = await call('POST', '/v1/mod/verify', { token: modToken })
+    assertError(res, 401, 'SESSION_INACTIVE')
+    res = await call('POST', '/v1/mod/verify', { token: refreshedModToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    console.log('[test] expired grace rejects previous ver')
 
     console.log('\n[test] ✅ 모든 스모크 테스트 통과')
 }

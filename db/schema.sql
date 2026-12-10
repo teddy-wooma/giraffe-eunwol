@@ -171,6 +171,25 @@ CREATE TABLE IF NOT EXISTS discord_decisions (
 );
 
 -- -----------------------------------------------------------------------------
+-- 보안 이벤트
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS security_events (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    severity     TEXT NOT NULL DEFAULT 'warn',
+    uuid         TEXT,
+    nickname     TEXT,
+    ip           TEXT,
+    detail_json  TEXT,
+    acknowledged INTEGER NOT NULL DEFAULT 0,
+    notified     INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_security_events_kind_time ON security_events(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_security_events_ip_time ON security_events(ip, created_at);
+
+-- -----------------------------------------------------------------------------
 -- 감사 로그
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS audit_log (

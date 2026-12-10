@@ -296,6 +296,7 @@ const MOD_ABSOLUTE_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 세션 절대 만료 30�
 const MOD_IDLE_TTL_MS = 72 * 60 * 60 * 1000          // 유휴 만료 72시간
 const MOD_REFRESH_GRACE_MS = 24 * 60 * 60 * 1000     // access 만료 후 24시간까지 갱신 허용
 const MOD_REFRESH_IN_PROGRESS_MS = 60 * 1000         // 같은 RT 동시 갱신 유예 60초
+const MOD_PREVIOUS_VER_GRACE_MS = 60 * 1000          // refresh 직후 이전 ver 허용 시간
 
 function ensureModAuthTables(db) {
     db.exec(`
@@ -309,6 +310,8 @@ function ensureModAuthTables(db) {
             absolute_expires_at TEXT,
             last_refresh_at     TEXT,
             ver                 INTEGER DEFAULT 0,
+            previous_ver        INTEGER,
+            grace_until         TEXT,
             revoked             INTEGER DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS refresh_requests (
@@ -320,6 +323,15 @@ function ensureModAuthTables(db) {
         );
     `)
 
+    // 기존 DB에는 grace 컬럼이 없으므로 additive migration으로 추가한다.
+    const columns = new Set(db.prepare('PRAGMA table_info(mod_sessions)').all().map((row) => row.name))
+    if (!columns.has('previous_ver')) {
+        db.exec('ALTER TABLE mod_sessions ADD COLUMN previous_ver INTEGER')
+    }
+    if (!columns.has('grace_until')) {
+        db.exec('ALTER TABLE mod_sessions ADD COLUMN grace_until TEXT')
+    }
+
     db.exec(`
         CREATE INDEX IF NOT EXISTS idx_mod_sessions_refresh_hash ON mod_sessions(refresh_hash);
         CREATE INDEX IF NOT EXISTS idx_refresh_requests_session ON refresh_requests(session_id);
@@ -328,6 +340,24 @@ function ensureModAuthTables(db) {
 
 // 회전에 사용된 refreshToken 해시는 refresh_requests 에 예약 키로 남겨 재사용을 감지한다.
 const USED_REFRESH_KEY_PREFIX = 'used:'
+
+function isModTokenVersionAllowed(session, tokenVer, nowMs = Date.now()) {
+    if (session == null) return true
+    if (Number(session.revoked) === 1) return false
+
+    const ver = Number.isFinite(Number(tokenVer)) ? Number(tokenVer) : 0
+    const currentVer = Number.isFinite(Number(session.ver)) ? Number(session.ver) : 0
+    if (ver === currentVer) return true
+
+    // refresh 직후 잠깐 동안은 직전 버전을 허용해 게임/런처 사이의
+    // 토큰 전달 지연으로 생기는 401을 흡수한다.
+    const previousVer = Number(session.previous_ver)
+    const graceUntil = Date.parse(String(session.grace_until || ''))
+    return Number.isFinite(previousVer)
+        && ver === previousVer
+        && Number.isFinite(graceUntil)
+        && nowMs < graceUntil
+}
 
 function hashRefreshToken(config, raw) {
     return crypto.createHmac('sha256', config.jwtSecret).update(String(raw)).digest('hex')
@@ -752,18 +782,16 @@ async function modVerify(ctx) {
         }
 
         // refresh 회전으로 세션 ver 가 올라간 뒤에는 이전 access JWT 를 무효화한다.
-        const modSession = db.prepare('SELECT ver, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
-        if (modSession != null) {
+        const modSession = db.prepare('SELECT ver, previous_ver, grace_until, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
+        if (modSession != null && !isModTokenVersionAllowed(modSession, payload.ver, Date.now())) {
             const tokenVer = payload.ver == null ? 0 : Number(payload.ver)
-            if (Number(modSession.revoked) === 1 || (Number.isFinite(tokenVer) && tokenVer < Number(modSession.ver))) {
-                securityEvent(db, 'session_inactive', 'warn', {
-                    uuid: user.uuid,
-                    nickname: user.nickname,
-                    ip: ctx.ip,
-                    detail: { path: '/v1/mod/verify', sessionId: payload.sid, tokenVer, sessionVer: Number(modSession.ver) }
-                })
-                throw new ApiError(401, 'SESSION_INACTIVE', '모드 인증이 갱신되었습니다. 다시 인증해 주세요.')
-            }
+            securityEvent(db, 'session_inactive', 'warn', {
+                uuid: user.uuid,
+                nickname: user.nickname,
+                ip: ctx.ip,
+                detail: { path: '/v1/mod/verify', sessionId: payload.sid, tokenVer, sessionVer: Number(modSession.ver) }
+            })
+            throw new ApiError(401, 'SESSION_INACTIVE', '모드 인증이 갱신되었습니다. 다시 인증해 주세요.')
         }
     }
     const ipChange = noteTokenIp(user.uuid, payload.sid, ctx.ip)
@@ -1006,7 +1034,9 @@ async function modRefresh(ctx) {
         throw new ApiError(401, 'INVALID_REFRESH', 'hwid 가 refreshToken 과 일치하지 않습니다.')
     }
 
-    const ver = (Number(session.ver) || 0) + 1
+    const previousVer = Number(session.ver) || 0
+    const ver = previousVer + 1
+    const graceUntil = new Date(nowMs + MOD_PREVIOUS_VER_GRACE_MS).toISOString()
     const jti = crypto.randomUUID()
     const accessToken = signModAccessToken(config, user, session.id, hwid, ver, jti)
     const nextRefreshToken = newRefreshToken()
@@ -1027,6 +1057,8 @@ async function modRefresh(ctx) {
                  refresh_expires_at = ?,
                  last_refresh_at = ?,
                  ver = ?,
+                 previous_ver = ?,
+                 grace_until = ?,
                  revoked = 0,
                  hwid = COALESCE(hwid, ?)
              WHERE id = ?`
@@ -1036,6 +1068,8 @@ async function modRefresh(ctx) {
             refreshExpiresAt,
             nowAt,
             ver,
+            previousVer,
+            graceUntil,
             hwid,
             session.id
         )
@@ -1413,12 +1447,9 @@ function authenticateModRequest(ctx) {
             rejectToken('session_inactive', '런처가 종료되어 모드 인증이 만료되었습니다.')
         }
 
-        const modSession = db.prepare('SELECT ver, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
-        if (modSession != null) {
-            const tokenVer = payload.ver == null ? 0 : Number(payload.ver)
-            if (Number(modSession.revoked) === 1 || (Number.isFinite(tokenVer) && tokenVer < Number(modSession.ver))) {
-                rejectToken('session_revoked', '모드 인증이 갱신되었습니다. 다시 인증해 주세요.')
-            }
+        const modSession = db.prepare('SELECT ver, previous_ver, grace_until, revoked FROM mod_sessions WHERE id = ?').get(payload.sid)
+        if (modSession != null && !isModTokenVersionAllowed(modSession, payload.ver, Date.now())) {
+            rejectToken('session_revoked', '모드 인증이 갱신되었습니다. 다시 인증해 주세요.')
         }
     }
 
