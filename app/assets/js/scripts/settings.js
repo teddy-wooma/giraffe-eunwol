@@ -1452,6 +1452,131 @@ function selectLanguage(file){
 }
 
 
+let skinManifest = null
+let selectedSkinId = null
+let skinFiltersBound = false
+
+async function prepareSkinTab(){
+    const grid = document.getElementById('settingsSkinGrid')
+    if(grid == null){
+        return
+    }
+    if(skinManifest == null){
+        const res = await fetch('assets/skins/manifest.json', { cache: 'no-store' })
+        if(!res.ok){
+            throw new Error('skin manifest HTTP ' + res.status)
+        }
+        skinManifest = await res.json()
+        const jobSelect = document.getElementById('settingsSkinJob')
+        const seen = new Set()
+        for(const skin of skinManifest.skins || []){
+            if(seen.has(skin.job)) continue
+            seen.add(skin.job)
+            const option = document.createElement('option')
+            option.value = skin.job
+            option.textContent = skin.jobName
+            jobSelect.appendChild(option)
+        }
+    }
+
+    if(!skinFiltersBound){
+        skinFiltersBound = true
+        for(const id of ['settingsSkinJob', 'settingsSkinGender', 'settingsSkinHeadwear']){
+            const el = document.getElementById(id)
+            if(el != null) el.addEventListener('change', renderSkinGrid)
+        }
+        const apply = document.getElementById('settingsSkinApply')
+        if(apply != null) apply.addEventListener('click', applySelectedSkin)
+    }
+    renderSkinGrid()
+}
+
+function renderSkinGrid(){
+    const grid = document.getElementById('settingsSkinGrid')
+    if(grid == null || skinManifest == null) return
+
+    const job = document.getElementById('settingsSkinJob').value
+    const gender = document.getElementById('settingsSkinGender').value
+    const headwear = document.getElementById('settingsSkinHeadwear').value
+    const list = (skinManifest.skins || []).filter((skin) =>
+        (job === 'all' || skin.job === job) &&
+        (gender === 'all' || skin.gender === gender) &&
+        (headwear === 'all' || skin.headwear === headwear)
+    )
+
+    grid.innerHTML = ''
+    for(const skin of list){
+        const card = document.createElement('div')
+        card.className = 'settingsSkinCard'
+        card.dataset.skinId = skin.id
+        if(skin.id === selectedSkinId) card.setAttribute('selected', '')
+
+        const img = document.createElement('img')
+        img.loading = 'lazy'
+        img.src = 'assets/skins/' + skin.preview
+        img.alt = `${skin.jobName} ${skin.genderName} ${skin.headwearName}`
+        card.appendChild(img)
+
+        const name = document.createElement('span')
+        name.textContent = skin.jobName
+        card.appendChild(name)
+
+        const meta = document.createElement('small')
+        meta.textContent = `${skin.genderName} · ${skin.headwearName}`
+        card.appendChild(meta)
+
+        card.addEventListener('click', () => {
+            selectedSkinId = skin.id
+            for(const item of grid.querySelectorAll('.settingsSkinCard')){
+                item.removeAttribute('selected')
+            }
+            card.setAttribute('selected', '')
+            const apply = document.getElementById('settingsSkinApply')
+            if(apply != null) apply.disabled = false
+            const status = document.getElementById('settingsSkinStatus')
+            if(status != null) status.textContent = `${skin.jobName} ${skin.genderName} · ${skin.headwearName}`
+        })
+        grid.appendChild(card)
+    }
+
+    const apply = document.getElementById('settingsSkinApply')
+    if(apply != null) apply.disabled = selectedSkinId == null
+}
+
+async function applySelectedSkin(){
+    if(selectedSkinId == null) return
+    const status = document.getElementById('settingsSkinStatus')
+    const apply = document.getElementById('settingsSkinApply')
+    const account = ConfigManager.getSelectedAccount()
+    if(account == null || account.type !== 'microsoft' || !account.accessToken){
+        if(status != null) status.textContent = Lang.queryJS('settings.skinNeedAccount')
+        return
+    }
+
+    if(apply != null) apply.disabled = true
+    if(status != null) status.textContent = Lang.queryJS('settings.skinApplying')
+    try{
+        if(typeof AuthManager !== 'undefined' && AuthManager.validateSelected){
+            await AuthManager.validateSelected()
+        }
+        const fresh = ConfigManager.getSelectedAccount()
+        const result = await require('electron').ipcRenderer.invoke('backend:setSkin', {
+            accessToken: fresh.accessToken,
+            skinId: selectedSkinId
+        })
+        if(result != null && result.ok === true){
+            if(status != null) status.textContent = Lang.queryJS('settings.skinApplied')
+        } else {
+            if(status != null) status.textContent = Lang.queryJS('settings.skinFailed') + ': ' + ((result && result.error) || 'unknown')
+        }
+    } catch(err){
+        if(status != null) status.textContent = Lang.queryJS('settings.skinFailed') + ': ' + err.message
+    } finally {
+        if(apply != null) apply.disabled = false
+    }
+}
+
+
 async function prepareSettings(first = false) {
     if(first){
         setupSettingsTabs()
@@ -1464,6 +1589,7 @@ async function prepareSettings(first = false) {
     // launcher from starting up. See runSettingsStep().
     await runSettingsStep('java', prepareJavaTab)
     await runSettingsStep('mods', prepareModsTab)
+    await runSettingsStep('skins', prepareSkinTab)
 
 
     prepareAboutTab()

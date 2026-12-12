@@ -705,6 +705,45 @@ function register() {
         }
     })
 
+    ipcMain.handle('backend:setSkin', async (_event, payload) => {
+        const accessToken = payload && payload.accessToken
+        const skinId = payload && payload.skinId
+        if (!accessToken || !skinId) {
+            return { ok: false, error: '스킨 또는 계정 정보가 없습니다.' }
+        }
+        try {
+            const manifestPath = path.join(app.getAppPath(), 'app', 'assets', 'skins', 'manifest.json')
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+            const entry = (manifest.skins || []).find((item) => item.id === skinId)
+            if (entry == null) return { ok: false, error: '스킨을 찾을 수 없습니다.' }
+
+            const skinPath = path.join(app.getAppPath(), 'app', 'assets', 'skins', 'png', entry.file)
+            if (!fs.existsSync(skinPath)) return { ok: false, error: '스킨 파일이 없습니다.' }
+
+            const form = new FormData()
+            form.append('variant', 'slim')
+            form.append('file', new Blob([fs.readFileSync(skinPath)], { type: 'image/png' }), entry.file)
+
+            const res = await fetch('https://api.minecraftservices.com/minecraft/profile/skins', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${accessToken}` },
+                body: form
+            })
+            const body = await res.text()
+            if (!res.ok) {
+                let message = body
+                try {
+                    const parsed = JSON.parse(body)
+                    message = parsed.errorMessage || parsed.error || body
+                } catch (_) { /* text response */ }
+                return { ok: false, status: res.status, error: message || `HTTP ${res.status}` }
+            }
+            return { ok: true, status: res.status }
+        } catch (err) {
+            return { ok: false, error: err.message }
+        }
+    })
+
     ipcMain.handle('backend:gameSession', async (_event, sessionToken) => {
         return await createGameSession(sessionToken)
     })
