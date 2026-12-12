@@ -1455,6 +1455,38 @@ function selectLanguage(file){
 let skinManifest = null
 let selectedSkinId = null
 let skinFiltersBound = false
+let currentSkinImage = null
+
+function loadImage(src){
+    return new Promise((resolve, reject) => {
+        const img = new Image()
+        img.onload = () => resolve(img)
+        img.onerror = reject
+        img.src = src
+    })
+}
+
+async function refreshCurrentSkin(){
+    currentSkinImage = null
+    const account = ConfigManager.getSelectedAccount()
+    if(account == null || account.type !== 'microsoft' || !account.accessToken){
+        return
+    }
+    try{
+        if(typeof AuthManager !== 'undefined' && AuthManager.validateSelected){
+            await AuthManager.validateSelected()
+        }
+        const fresh = ConfigManager.getSelectedAccount()
+        const result = await require('electron').ipcRenderer.invoke('backend:currentSkin', {
+            accessToken: fresh.accessToken
+        })
+        if(result != null && result.ok === true && result.skinBase64){
+            currentSkinImage = await loadImage('data:image/png;base64,' + result.skinBase64)
+        }
+    } catch(_err){
+        currentSkinImage = null
+    }
+}
 
 async function prepareSkinTab(){
     const grid = document.getElementById('settingsSkinGrid')
@@ -1478,6 +1510,8 @@ async function prepareSkinTab(){
             jobSelect.appendChild(option)
         }
     }
+
+    await refreshCurrentSkin()
 
     if(!skinFiltersBound){
         skinFiltersBound = true
@@ -1511,11 +1545,23 @@ function renderSkinGrid(){
         card.dataset.skinId = skin.id
         if(skin.id === selectedSkinId) card.setAttribute('selected', '')
 
-        const img = document.createElement('img')
-        img.loading = 'lazy'
-        img.src = 'assets/skins/' + skin.preview
-        img.alt = `${skin.jobName} ${skin.genderName} ${skin.headwearName}`
-        card.appendChild(img)
+        const preview = document.createElement('canvas')
+        preview.className = 'settingsSkinPreview'
+        preview.width = 64
+        preview.height = 144
+        preview.setAttribute('aria-label', `${skin.jobName} ${skin.genderName} ${skin.headwearName}`)
+        card.appendChild(preview)
+
+        loadImage('assets/skins/' + skin.preview).then((image) => {
+            const ctx = preview.getContext('2d')
+            ctx.imageSmoothingEnabled = false
+            ctx.clearRect(0, 0, preview.width, preview.height)
+            ctx.drawImage(image, 0, 0)
+            // 얼굴은 현재 로그인 계정의 스킨 얼굴을 유지한다.
+            if(currentSkinImage != null){
+                ctx.drawImage(currentSkinImage, 8, 8, 8, 8, 16, 4, 32, 32)
+            }
+        }).catch(() => { /* preview load failure */ })
 
         const name = document.createElement('span')
         name.textContent = skin.jobName
@@ -1559,10 +1605,33 @@ async function applySelectedSkin(){
         if(typeof AuthManager !== 'undefined' && AuthManager.validateSelected){
             await AuthManager.validateSelected()
         }
+        if(currentSkinImage == null){
+            await refreshCurrentSkin()
+        }
+        if(currentSkinImage == null){
+            throw new Error('현재 스킨 얼굴을 불러올 수 없습니다.')
+        }
+
         const fresh = ConfigManager.getSelectedAccount()
-        const result = await require('electron').ipcRenderer.invoke('backend:setSkin', {
+        const skinData = await require('electron').ipcRenderer.invoke('backend:skinData', selectedSkinId)
+        if(skinData == null || skinData.ok !== true || !skinData.skinBase64){
+            throw new Error((skinData && skinData.error) || '스킨 데이터를 읽을 수 없습니다.')
+        }
+
+        const selectedImage = await loadImage('data:image/png;base64,' + skinData.skinBase64)
+        const canvas = document.createElement('canvas')
+        canvas.width = 64
+        canvas.height = 64
+        const ctx = canvas.getContext('2d')
+        ctx.imageSmoothingEnabled = false
+        ctx.drawImage(selectedImage, 0, 0)
+        // 새 스킨에서 얼굴(8×8)만 기존 계정 얼굴로 교체한다.
+        ctx.drawImage(currentSkinImage, 8, 8, 8, 8, 8, 8, 8, 8)
+        const compositeBase64 = canvas.toDataURL('image/png').split(',')[1]
+
+        const result = await require('electron').ipcRenderer.invoke('backend:setSkinCustom', {
             accessToken: fresh.accessToken,
-            skinId: selectedSkinId
+            skinBase64: compositeBase64
         })
         if(result != null && result.ok === true){
             if(status != null) status.textContent = Lang.queryJS('settings.skinApplied')

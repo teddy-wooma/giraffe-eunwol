@@ -653,6 +653,44 @@ async function createGameSession(sessionToken) {
     }
 }
 
+async function uploadSkinBuffer(accessToken, buffer, fileName) {
+    const form = new FormData()
+    form.append('variant', 'slim')
+    form.append('file', new Blob([buffer], { type: 'image/png' }), fileName || 'skin.png')
+    const res = await fetch('https://api.minecraftservices.com/minecraft/profile/skins', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form
+    })
+    const body = await res.text()
+    if (!res.ok) {
+        let message = body
+        try {
+            const parsed = JSON.parse(body)
+            message = parsed.errorMessage || parsed.error || body
+        } catch (_) { /* text response */ }
+        return { ok: false, status: res.status, error: message || `HTTP ${res.status}` }
+    }
+    return { ok: true, status: res.status }
+}
+
+async function currentSkinBase64(accessToken) {
+    const profileRes = await fetch('https://api.minecraftservices.com/minecraft/profile', {
+        headers: { Authorization: `Bearer ${accessToken}` }
+    })
+    if (!profileRes.ok) return { ok: false, status: profileRes.status, error: 'profile HTTP ' + profileRes.status }
+    const profile = await profileRes.json()
+    const skin = Array.isArray(profile.skins) ? profile.skins[0] : null
+    if (skin == null || !skin.url) return { ok: false, error: 'skin not found' }
+    const skinRes = await fetch(skin.url)
+    if (!skinRes.ok) return { ok: false, status: skinRes.status, error: 'skin texture HTTP ' + skinRes.status }
+    return {
+        ok: true,
+        skinBase64: Buffer.from(await skinRes.arrayBuffer()).toString('base64'),
+        variant: skin.variant || 'classic'
+    }
+}
+
 function register() {
     ipcMain.handle('backend:sessionStart', async (_event, payload) => {
         const accessToken = payload && payload.accessToken
@@ -719,26 +757,49 @@ function register() {
 
             const skinPath = path.join(app.getAppPath(), 'app', 'assets', 'skins', 'png', entry.file)
             if (!fs.existsSync(skinPath)) return { ok: false, error: '스킨 파일이 없습니다.' }
+            return await uploadSkinBuffer(accessToken, fs.readFileSync(skinPath), entry.file)
+        } catch (err) {
+            return { ok: false, error: err.message }
+        }
+    })
 
-            const form = new FormData()
-            form.append('variant', 'slim')
-            form.append('file', new Blob([fs.readFileSync(skinPath)], { type: 'image/png' }), entry.file)
+    ipcMain.handle('backend:currentSkin', async (_event, payload) => {
+        const accessToken = payload && payload.accessToken
+        if (!accessToken) return { ok: false, error: '계정 정보가 없습니다.' }
+        try {
+            return await currentSkinBase64(accessToken)
+        } catch (err) {
+            return { ok: false, error: err.message }
+        }
+    })
 
-            const res = await fetch('https://api.minecraftservices.com/minecraft/profile/skins', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${accessToken}` },
-                body: form
-            })
-            const body = await res.text()
-            if (!res.ok) {
-                let message = body
-                try {
-                    const parsed = JSON.parse(body)
-                    message = parsed.errorMessage || parsed.error || body
-                } catch (_) { /* text response */ }
-                return { ok: false, status: res.status, error: message || `HTTP ${res.status}` }
+    ipcMain.handle('backend:skinData', async (_event, skinId) => {
+        try {
+            const manifestPath = path.join(app.getAppPath(), 'app', 'assets', 'skins', 'manifest.json')
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+            const entry = (manifest.skins || []).find((item) => item.id === skinId)
+            if (entry == null) return { ok: false, error: '스킨을 찾을 수 없습니다.' }
+            const skinPath = path.join(app.getAppPath(), 'app', 'assets', 'skins', 'png', entry.file)
+            if (!fs.existsSync(skinPath)) return { ok: false, error: '스킨 파일이 없습니다.' }
+            return { ok: true, skinBase64: fs.readFileSync(skinPath).toString('base64') }
+        } catch (err) {
+            return { ok: false, error: err.message }
+        }
+    })
+
+    ipcMain.handle('backend:setSkinCustom', async (_event, payload) => {
+        const accessToken = payload && payload.accessToken
+        const skinBase64 = payload && payload.skinBase64
+        if (!accessToken || !skinBase64) {
+            return { ok: false, error: '스킨 또는 계정 정보가 없습니다.' }
+        }
+        try {
+            const buffer = Buffer.from(skinBase64, 'base64')
+            // PNG signature check
+            if (buffer.length < 8 || buffer[0] !== 0x89 || buffer.toString('ascii', 1, 4) !== 'PNG') {
+                return { ok: false, error: 'PNG 형식이 아닙니다.' }
             }
-            return { ok: true, status: res.status }
+            return await uploadSkinBuffer(accessToken, buffer, 'skin.png')
         } catch (err) {
             return { ok: false, error: err.message }
         }
