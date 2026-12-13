@@ -655,15 +655,15 @@
           "image": "purchase-prices/miner/mc_coal.png",
           "prices": [
             {
-              "label": "일반",
+              "label": "순수한",
               "value": "2 쿠키"
             },
             {
-              "label": "고급",
+              "label": "연금된",
               "value": "3 쿠키"
             },
             {
-              "label": "희귀",
+              "label": "강화된",
               "value": "11 쿠키"
             }
           ]
@@ -673,15 +673,15 @@
           "image": "purchase-prices/miner/mc_diamond.png",
           "prices": [
             {
-              "label": "일반",
+              "label": "순수한",
               "value": "7 쿠키"
             },
             {
-              "label": "고급",
+              "label": "연금된",
               "value": "13 쿠키"
             },
             {
-              "label": "희귀",
+              "label": "강화된",
               "value": "54 쿠키"
             }
           ]
@@ -691,15 +691,15 @@
           "image": "purchase-prices/miner/mc_redstone.png",
           "prices": [
             {
-              "label": "일반",
+              "label": "순수한",
               "value": "3 쿠키"
             },
             {
-              "label": "고급",
+              "label": "연금된",
               "value": "5 쿠키"
             },
             {
-              "label": "희귀",
+              "label": "강화된",
               "value": "21 쿠키"
             }
           ]
@@ -709,15 +709,15 @@
           "image": "purchase-prices/miner/mc_copper_ingot.png",
           "prices": [
             {
-              "label": "일반",
+              "label": "순수한",
               "value": "1 쿠키"
             },
             {
-              "label": "고급",
+              "label": "연금된",
               "value": "2 쿠키"
             },
             {
-              "label": "희귀",
+              "label": "강화된",
               "value": "8 쿠키"
             }
           ]
@@ -727,15 +727,15 @@
           "image": "purchase-prices/miner/mc_lapis_lazuli.png",
           "prices": [
             {
-              "label": "일반",
+              "label": "순수한",
               "value": "4 쿠키"
             },
             {
-              "label": "고급",
+              "label": "연금된",
               "value": "7 쿠키"
             },
             {
-              "label": "희귀",
+              "label": "강화된",
               "value": "29 쿠키"
             }
           ]

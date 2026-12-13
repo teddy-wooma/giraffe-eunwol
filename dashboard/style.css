@@ -571,3 +571,10 @@ span.ok { color: var(--green); }
     color: var(--muted);
 }
 .purchase-note strong { color: var(--accent); }
+
+.purchase-item-note {
+    display: inline-block;
+    margin-bottom: 5px;
+    font-size: 10px;
+    color: var(--amber);
+}

@@ -1059,6 +1059,7 @@ function purchaseItemHtml(job, item) {
         <div class="purchase-icon"><span>${esc((item.name || '?').slice(0, 1))}</span>${image}</div>
         <div class="purchase-item-body">
             <div class="purchase-item-name">${esc(item.name || '-')}</div>
+            ${item.note ? `<div class="purchase-item-note">${esc(item.note)}</div>` : ''}
             ${state.purchaseJob === 'all' ? `<div class="purchase-job-badge">${esc(job.name)}</div>` : ''}
             <div class="purchase-prices">${priceRows || '<div class="purchase-price"><span>매입가</span><strong>-</strong></div>'}</div>
         </div>
