@@ -490,6 +490,16 @@ db.prepare(`CREATE TABLE IF NOT EXISTS dashboard_display_names (
     updated_at TEXT NOT NULL
 )`).run()
 
+db.exec(`CREATE TABLE IF NOT EXISTS purchase_price_overrides (
+    job_id TEXT NOT NULL,
+    item_name TEXT NOT NULL,
+    price_label TEXT NOT NULL,
+    price_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT,
+    PRIMARY KEY (job_id, item_name, price_label)
+)`)
+
 function displayNameOverrides() {
     const map = new Map()
     for (const row of allRows('SELECT nickname_key, display_name FROM dashboard_display_names')) {
@@ -512,6 +522,64 @@ function setDisplayName(nickname, displayName, actor) {
         .run(key, name, new Date().toISOString())
     audit(actor, 'dashboard_display_name_set', null, { nickname, name })
     return { ok: true }
+}
+
+function purchaseBaseData() {
+    const file = path.join(DASHBOARD_DIR, 'purchase-prices.json')
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+}
+
+function apiPurchasePrices() {
+    const data = purchaseBaseData()
+    const overrides = new Map()
+    for (const row of allRows('SELECT job_id, item_name, price_label, price_value, updated_at FROM purchase_price_overrides')) {
+        overrides.set(`${row.job_id}\u0000${row.item_name}\u0000${row.price_label}`, row)
+    }
+    for (const job of data.jobs || []) {
+        for (const item of job.items || []) {
+            for (const price of item.prices || []) {
+                const row = overrides.get(`${job.id}\u0000${item.name}\u0000${price.label}`)
+                if (row) {
+                    price.value = row.price_value
+                    price.edited = true
+                    price.editedAt = row.updated_at
+                }
+            }
+        }
+    }
+    return data
+}
+
+function setPurchasePrice(body, actor, ip) {
+    const jobId = String(body.job || '').trim()
+    const itemName = String(body.item || '').trim()
+    const label = String(body.label || '').trim()
+    const value = String(body.value || '').replace(/\s+/g, ' ').trim()
+    if (!jobId || !itemName || !label || value.length > 40) return { ok: false, error: 'BAD_REQUEST' }
+
+    const data = purchaseBaseData()
+    const job = (data.jobs || []).find((entry) => entry.id === jobId)
+    const item = job && (job.items || []).find((entry) => entry.name === itemName)
+    const price = item && (item.prices || []).find((entry) => entry.label === label)
+    if (!price) return { ok: false, error: 'ITEM_NOT_FOUND' }
+
+    if (!value) {
+        db.prepare('DELETE FROM purchase_price_overrides WHERE job_id = ? AND item_name = ? AND price_label = ?')
+            .run(jobId, itemName, label)
+        audit(actor, 'purchase_price_reset', null, { job: jobId, item: itemName, label, ip })
+        return { ok: true, cleared: true }
+    }
+
+    const now = new Date().toISOString()
+    db.prepare(`INSERT INTO purchase_price_overrides (job_id, item_name, price_label, price_value, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(job_id, item_name, price_label) DO UPDATE SET
+            price_value = excluded.price_value,
+            updated_at = excluded.updated_at,
+            updated_by = excluded.updated_by`)
+        .run(jobId, itemName, label, value, now, actor)
+    audit(actor, 'purchase_price_update', null, { job: jobId, item: itemName, label, value, ip })
+    return { ok: true, value, updatedAt: now }
 }
 
 function apiGroups() {
@@ -854,6 +922,20 @@ function apiReports(limit = 100) {
             }
             if (p === '/api/overview' && req.method === 'GET') {
                 sendJson(res, 200, { ok: true, ...apiOverview() })
+                return true
+            }
+            if (p === '/api/purchase-prices' && req.method === 'GET') {
+                sendJson(res, 200, { ok: true, data: apiPurchasePrices() })
+                return true
+            }
+            if (p === '/api/purchase-prices' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = setPurchasePrice(body, me.name || me.sub || 'admin', ip)
+                if (!result.ok) {
+                    sendJson(res, result.error === 'ITEM_NOT_FOUND' ? 404 : 400, { ok: false, error: result.error })
+                } else {
+                    sendJson(res, 200, { ok: true, value: result.value, cleared: !!result.cleared, updatedAt: result.updatedAt })
+                }
                 return true
             }
             if (p === '/api/online' && req.method === 'GET') {

@@ -578,3 +578,22 @@ span.ok { color: var(--green); }
     font-size: 10px;
     color: var(--amber);
 }
+
+.purchase-price-value {
+    cursor: text;
+    border-bottom: 1px dashed rgba(255,255,255,0.25);
+    padding: 0 2px;
+    outline: none;
+}
+.purchase-price-value:hover,
+.purchase-price-value:focus {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+}
+.purchase-price-value.editing {
+    background: rgba(255,255,255,0.06);
+}
+.purchase-price-value.saving {
+    opacity: 0.5;
+    cursor: wait;
+}

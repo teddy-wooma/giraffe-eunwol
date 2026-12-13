@@ -64,6 +64,10 @@ function esc(value) {
         .replace(/>/g, '&gt;')
 }
 
+function escAttr(value) {
+    return esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
 function exileInfo(lastSeen) {
     if (!lastSeen) return null
     const seen = Date.parse(lastSeen)
@@ -1050,7 +1054,7 @@ let inactivityTimer = null
 function purchaseItemHtml(job, item) {
     const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
     const priceRows = prices.map((price) =>
-        `<div class="purchase-price"><span>${esc(price.label || '가격')}</span><strong>${esc(price.value || '-')}</strong></div>`
+        `<div class="purchase-price"><span>${esc(price.label || '가격')}</span><strong class="purchase-price-value" contenteditable="true" spellcheck="false" title="클릭해서 수정" data-job="${escAttr(job.id)}" data-item="${escAttr(item.name)}" data-label="${escAttr(price.label)}">${esc(price.value || '-')}</strong></div>`
     ).join('')
     const image = item.image
         ? `<img src="/${esc(item.image)}" alt="" loading="lazy" onerror="this.remove()">`
@@ -1080,13 +1084,79 @@ function renderPurchase() {
         <div class="purchase-grid">${job.items.map((item) => purchaseItemHtml(job, item)).join('')}</div>
     </section>`).join('')
     $('purchaseUpdated').textContent = data.generatedAt ? `업데이트 ${new Date(data.generatedAt).toLocaleString('ko-KR')}` : ''
+    bindPurchaseEditors(grid)
+}
+
+function bindPurchaseEditors(grid) {
+    grid.querySelectorAll('.purchase-price-value').forEach((el) => {
+        el.addEventListener('focus', () => {
+            el.dataset.old = el.textContent.trim()
+            el.classList.add('editing')
+        })
+        el.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault()
+                el.blur()
+            } else if (event.key === 'Escape') {
+                event.preventDefault()
+                el.textContent = el.dataset.old || ''
+                el.blur()
+            }
+        })
+        el.addEventListener('blur', () => savePurchasePrice(el))
+    })
+}
+
+async function savePurchasePrice(el) {
+    el.classList.remove('editing')
+    const oldValue = el.dataset.old != null ? el.dataset.old : el.textContent.trim()
+    const value = el.textContent.replace(/\s+/g, ' ').trim()
+    if (!value) {
+        el.textContent = oldValue
+        toast('가격을 입력해 주세요.')
+        return
+    }
+    if (value === oldValue) return
+
+    el.classList.add('saving')
+    el.setAttribute('contenteditable', 'false')
+    try {
+        const result = await api('/api/purchase-prices', {
+            method: 'POST',
+            body: JSON.stringify({
+                job: el.dataset.job,
+                item: el.dataset.item,
+                label: el.dataset.label,
+                value
+            })
+        })
+        if (!result.ok) throw new Error(result.error || '저장 실패')
+        el.dataset.old = value
+        el.textContent = value
+        const job = (state.purchaseData.jobs || []).find((entry) => entry.id === el.dataset.job)
+        const item = job && (job.items || []).find((entry) => entry.name === el.dataset.item)
+        const price = item && (item.prices || []).find((entry) => entry.label === el.dataset.label)
+        if (price) {
+            price.value = value
+            price.edited = true
+            price.editedAt = result.updatedAt
+        }
+        toast('매입가를 수정했습니다.')
+    } catch (err) {
+        el.textContent = oldValue
+        toast('매입가 수정 실패: ' + err.message)
+    } finally {
+        el.classList.remove('saving')
+        el.setAttribute('contenteditable', 'true')
+    }
 }
 
 async function loadPurchase() {
     if (state.purchaseData == null) {
-        const res = await fetch('/purchase-prices.json', { cache: 'no-store' })
+        const res = await fetch('/api/purchase-prices', { cache: 'no-store', credentials: 'same-origin' })
         if (!res.ok) throw new Error('HTTP ' + res.status)
-        state.purchaseData = await res.json()
+        const payload = await res.json()
+        state.purchaseData = payload.data
     }
     renderPurchase()
 }
