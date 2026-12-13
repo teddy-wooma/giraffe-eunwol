@@ -603,7 +603,10 @@ function setPurchasePrice(body, actor, ip) {
 
 function publishPurchasePrices(body, actor, ip) {
     const changes = Array.isArray(body.changes) ? body.changes.slice(0, 200) : []
-    if (changes.length === 0) return { ok: false, error: 'NO_CHANGES' }
+    const requestedJobs = Array.isArray(body.jobs)
+        ? [...new Set(body.jobs.map((job) => String(job || '').trim()).filter(Boolean))]
+        : []
+    if (changes.length === 0 && requestedJobs.length === 0) return { ok: false, error: 'NO_CHANGES' }
 
     const changedJobs = new Set()
     for (const change of changes) {
@@ -612,6 +615,7 @@ function publishPurchasePrices(body, actor, ip) {
         changedJobs.add(String(change.job || '').trim())
     }
 
+    const targetJobs = new Set(requestedJobs.length > 0 ? requestedJobs : [...changedJobs])
     const data = apiPurchasePrices()
     const now = new Date(Date.now() + 9 * 60 * 60 * 1000)
     const date = now.toISOString().slice(0, 10)
@@ -619,7 +623,7 @@ function publishPurchasePrices(body, actor, ip) {
     const queued = []
 
     for (const job of data.jobs || []) {
-        if (!changedJobs.has(job.id)) continue
+        if (!targetJobs.has(job.id)) continue
         const channelId = PURCHASE_CHANNELS[job.id]
         if (!channelId) continue
         const title = `[${date}-(${weekday}) ${job.name} 매입가]`
@@ -638,7 +642,7 @@ function publishPurchasePrices(body, actor, ip) {
         queued.push({ id: Number(info.lastInsertRowid), job: job.name, title })
     }
 
-    audit(actor, 'purchase_price_publish', null, { changedJobs: [...changedJobs], queued: queued.length, ip })
+    audit(actor, 'purchase_price_publish', null, { changedJobs: [...changedJobs], targetJobs: [...targetJobs], queued: queued.length, ip })
     return { ok: true, queued }
 }
 

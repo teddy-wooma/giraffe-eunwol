@@ -1137,16 +1137,20 @@ function savePurchasePrice(el) {
 function setPurchaseDirty() {
     const button = $('purchaseSaveSend')
     if (!button) return
-    const count = Object.keys(state.purchaseChanges || {}).length
+    const scope = state.purchaseJob || 'all'
+    const count = Object.values(state.purchaseChanges || {}).filter((change) => scope === 'all' || change.job === scope).length
     button.disabled = false
     button.textContent = count > 0 ? `저장 및 전송 (${count})` : '저장 및 전송'
-    button.title = count > 0 ? `${count}개 가격 변경사항을 저장하고 디스코드로 전송합니다.` : '수정된 가격이 없습니다.'
+    button.title = count > 0 ? `${count}개 가격 변경사항을 저장하고 디스코드로 전송합니다.` : '현재 탭의 가격을 저장하고 디스코드로 전송합니다.'
 }
 
 async function publishPurchasePrices() {
-    const changes = Object.values(state.purchaseChanges || {})
-    if (changes.length === 0) {
-        toast('수정된 가격이 없습니다.')
+    const scope = state.purchaseJob || 'all'
+    const jobs = (state.purchaseData && state.purchaseData.jobs ? state.purchaseData.jobs : []).map((job) => job.id)
+    const targetJobs = scope === 'all' ? jobs : [scope]
+    const changes = Object.values(state.purchaseChanges || {}).filter((change) => scope === 'all' || change.job === scope)
+    if (targetJobs.length === 0) {
+        toast('전송할 직업이 없습니다.')
         return
     }
     const button = $('purchaseSaveSend')
@@ -1157,9 +1161,15 @@ async function publishPurchasePrices() {
     try {
         const result = await api('/api/purchase-prices/publish', {
             method: 'POST',
-            body: JSON.stringify({ changes })
+            body: JSON.stringify({ changes, jobs: targetJobs })
         })
-        state.purchaseChanges = {}
+        if (scope === 'all') {
+            state.purchaseChanges = {}
+        } else {
+            for (const [key, change] of Object.entries(state.purchaseChanges || {})) {
+                if (change.job === scope) delete state.purchaseChanges[key]
+            }
+        }
         setPurchaseDirty()
         const queued = Array.isArray(result.queued) ? result.queued : []
         toast(queued.length > 0
@@ -1190,6 +1200,7 @@ function bindPurchaseTabs() {
                 item.classList.toggle('active', item === button)
             })
             renderPurchase()
+            setPurchaseDirty()
         })
     })
     const saveButton = $('purchaseSaveSend')
