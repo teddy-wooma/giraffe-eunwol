@@ -745,7 +745,7 @@
           "image": "purchase-prices/miner/mc_diamond.png",
           "prices": [
             {
-              "label": "심층부",
+              "label": "강화된",
               "value": "250 쿠키"
             }
           ],
