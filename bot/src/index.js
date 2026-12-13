@@ -210,17 +210,30 @@ async function pollPurchasePosts() {
         for (const post of posts) {
             try {
                 const channel = await client.channels.fetch(String(post.channel_id))
-                if (channel == null || channel.type !== ChannelType.GuildForum) {
-                    throw new Error('포럼 채널이 아닙니다: ' + post.channel_id)
+                if (channel == null) throw new Error('채널을 찾을 수 없습니다: ' + post.channel_id)
+                const name = String(post.title || '매입가').slice(0, 100)
+                const content = String(post.content || '').slice(0, 2000)
+                let thread
+                if (channel.type === ChannelType.GuildForum) {
+                    thread = await channel.threads.create({
+                        name,
+                        message: { content }
+                    })
+                } else if (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement) {
+                    thread = await channel.threads.create({
+                        name,
+                        auto_archive_duration: 10080,
+                        type: ChannelType.PublicThread,
+                        reason: '직업 상점 매입가 업데이트'
+                    })
+                    await thread.send({ content })
+                } else {
+                    throw new Error('지원하지 않는 채널 형식입니다: ' + channel.type)
                 }
-                const thread = await channel.threads.create({
-                    name: String(post.title || '매입가').slice(0, 100),
-                    message: { content: String(post.content || '').slice(0, 2000) }
-                })
                 await backend.updatePurchasePost(post.id, 'sent', thread.id, null)
-                console.log(`[bot] 매입가 포럼 생성: ${post.job_id} → ${thread.id}`)
+                console.log(`[bot] 매입가 게시 생성: ${post.job_id} → ${thread.id}`)
             } catch (err) {
-                console.error(`[bot] 매입가 포럼 전송 실패 ${post.id}:`, err.message)
+                console.error(`[bot] 매입가 전송 실패 ${post.id}:`, err.message)
                 await backend.updatePurchasePost(post.id, 'failed', null, err.message).catch(() => {})
             }
         }
