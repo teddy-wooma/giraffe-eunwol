@@ -470,3 +470,97 @@ span.ok { color: var(--green); }
 .w-chat-head { gap: 8px; }
 
 #gLoadMore[hidden] { display: none !important; }
+
+/* 직업 상점 매입가 */
+.purchase-subtabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+.purchase-tab {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 7px 14px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.purchase-tab:hover { color: var(--text); border-color: var(--accent); }
+.purchase-tab.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #111;
+    font-weight: 700;
+}
+.purchase-source { text-decoration: none; font-size: 12px; }
+.purchase-groups { display: flex; flex-direction: column; gap: 24px; }
+.purchase-group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.purchase-group-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.purchase-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 10px;
+}
+.purchase-item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+}
+.purchase-icon {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.04);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.purchase-icon span {
+    position: absolute;
+    color: var(--muted);
+    font-size: 16px;
+    font-weight: 700;
+}
+.purchase-icon img {
+    position: relative;
+    z-index: 1;
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    image-rendering: pixelated;
+}
+.purchase-item-body { min-width: 0; flex: 1; }
+.purchase-item-name { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.purchase-job-badge {
+    display: inline-block;
+    font-size: 10px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 1px 7px;
+    margin-bottom: 6px;
+}
+.purchase-prices { display: flex; flex-direction: column; gap: 2px; }
+.purchase-price {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+}
+.purchase-price strong { color: var(--text); font-weight: 600; white-space: nowrap; }

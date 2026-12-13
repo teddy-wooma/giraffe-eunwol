@@ -1,6 +1,6 @@
 'use strict'
 
-const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false }
+const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false, purchaseJob: 'all', purchaseData: null }
 
 function $(id) { return document.getElementById(id) }
 
@@ -1047,6 +1047,61 @@ async function openUser(uuid) {
 }
 
 let inactivityTimer = null
+function purchaseItemHtml(job, item) {
+    const priceRows = (item.prices || []).map((price) =>
+        `<div class="purchase-price"><span>${esc(price.label || '가격')}</span><strong>${esc(price.value || '-')}</strong></div>`
+    ).join('')
+    const image = item.image
+        ? `<img src="/${esc(item.image)}" alt="" loading="lazy" onerror="this.remove()">`
+        : ''
+    return `<article class="purchase-item">
+        <div class="purchase-icon"><span>${esc((item.name || '?').slice(0, 1))}</span>${image}</div>
+        <div class="purchase-item-body">
+            <div class="purchase-item-name">${esc(item.name || '-')}</div>
+            ${state.purchaseJob === 'all' ? `<div class="purchase-job-badge">${esc(job.name)}</div>` : ''}
+            <div class="purchase-prices">${priceRows}</div>
+        </div>
+    </article>`
+}
+
+function renderPurchase() {
+    const grid = $('purchaseGrid')
+    if (!grid) return
+    const data = state.purchaseData
+    if (!data) {
+        grid.innerHTML = '<p class="muted">불러오는 중…</p>'
+        return
+    }
+    const jobs = (data.jobs || []).filter((job) => state.purchaseJob === 'all' || job.id === state.purchaseJob)
+    grid.innerHTML = jobs.map((job) => `<section class="purchase-group">
+        <div class="purchase-group-head"><h3>${esc(job.name)} 상점</h3><span class="muted">${job.items.length}개 품목</span></div>
+        <div class="purchase-grid">${job.items.map((item) => purchaseItemHtml(job, item)).join('')}</div>
+    </section>`).join('')
+    $('purchaseUpdated').textContent = data.generatedAt ? `업데이트 ${new Date(data.generatedAt).toLocaleString('ko-KR')}` : ''
+}
+
+async function loadPurchase() {
+    if (state.purchaseData == null) {
+        const res = await fetch('/purchase-prices.json', { cache: 'no-store' })
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        state.purchaseData = await res.json()
+    }
+    renderPurchase()
+}
+
+function bindPurchaseTabs() {
+    document.querySelectorAll('[data-purchase-job]').forEach((button) => {
+        button.addEventListener('click', () => {
+            state.purchaseJob = button.dataset.purchaseJob || 'all'
+            document.querySelectorAll('[data-purchase-job]').forEach((item) => {
+                item.classList.toggle('active', item === button)
+            })
+            renderPurchase()
+        })
+    })
+}
+
+
 function switchTab(tab) {
     state.tab = tab
     document.querySelectorAll('.tab').forEach((el) => {
@@ -1066,6 +1121,7 @@ function switchTab(tab) {
         }, 60000)
     }
     if (tab === 'users') loadUsers($('userSearch').value).catch(() => {})
+    if (tab === 'purchase') loadPurchase().catch((err) => { const grid = $('purchaseGrid'); if (grid) grid.innerHTML = '<p class="muted">불러오기 실패: ' + esc(err.message) + '</p>' })
     if (tab === 'audit') { loadAuditActions().catch(() => {}); loadAudit().catch(() => {}) }
     if (tab === 'reports') loadReports().catch(() => {})
     if (tab === 'notices') loadNotices().catch(() => {})
@@ -1803,6 +1859,7 @@ function setupMessageMenu() {
     })
 }
 
+bindPurchaseTabs()
 setupMessageMenu()
 
 

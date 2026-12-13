@@ -811,6 +811,11 @@ function apiReports(limit = 100) {
             if (serveStatic(res, p.slice(1))) return true
         }
 
+        // 직업 상점 매입가 데이터/아이콘
+        if (req.method === 'GET' && (p === '/purchase-prices.json' || p.startsWith('/purchase-prices/'))) {
+            if (serveStatic(res, p.slice(1))) return true
+        }
+
         if (p === '/auth/discord' && req.method === 'GET') {
             await authStart(req, res)
             return true

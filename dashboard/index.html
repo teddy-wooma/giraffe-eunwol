@@ -51,6 +51,7 @@
         <button class="tab" data-tab="banned">밴</button>
         <button class="tab" data-tab="inactivity">미접 리포트</button>
         <button class="tab" data-tab="users">마을원</button>
+        <button class="tab" data-tab="purchase">매입가</button>
         <button class="tab" data-tab="audit">로그</button>
         <a class="tab" href="/security.html" id="securityTab">보안 <span id="securityBadge" class="badge hidden">0</span></a>
         <button class="tab" data-tab="reports">로그 신고</button>
@@ -107,6 +108,26 @@
             <thead><tr><th>마을원</th><th>UUID</th><th>상태</th><th>미접</th><th>추방까지</th><th>총 플레이</th><th>세션</th><th>마지막 접속</th><th>처리</th></tr></thead>
             <tbody id="usersBody"><tr><td colspan="9" class="empty">불러오는 중…</td></tr></tbody>
         </table>
+    </section>
+
+    <section class="panel" id="panel-purchase">
+        <div class="panel-head">
+            <h2>직업 상점 매입가</h2>
+            <div class="panel-actions">
+                <span id="purchaseUpdated" class="muted"></span>
+                <a class="ghost purchase-source" href="https://giraffemc.com/wiki/economy/shop" target="_blank" rel="noopener">기린월드 위키 원본</a>
+            </div>
+        </div>
+        <div class="purchase-subtabs" id="purchaseTabs">
+            <button class="purchase-tab active" data-purchase-job="all">전체</button>
+            <button class="purchase-tab" data-purchase-job="farmer">농부</button>
+            <button class="purchase-tab" data-purchase-job="fisher">어부</button>
+            <button class="purchase-tab" data-purchase-job="miner">광부</button>
+            <button class="purchase-tab" data-purchase-job="carpenter">목수</button>
+        </div>
+        <div id="purchaseGrid" class="purchase-groups">
+            <p class="muted">불러오는 중…</p>
+        </div>
     </section>
 
     <section class="panel" id="panel-audit">

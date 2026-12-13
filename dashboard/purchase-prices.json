@@ -1,0 +1,887 @@
+{
+  "source": "https://giraffemc.com/wiki/economy/shop",
+  "generatedAt": "2026-12-13T10:33:07.848275+00:00",
+  "jobs": [
+    {
+      "id": "farmer",
+      "name": "농부",
+      "items": [
+        {
+          "name": "옥수수",
+          "image": "purchase-prices/farmer/crop_corn.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "오이",
+          "image": "purchase-prices/farmer/crop_cucumber.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "상추",
+          "image": "purchase-prices/farmer/crop_lettuce.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "고추",
+          "image": "purchase-prices/farmer/crop_pepper.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "고구마",
+          "image": "purchase-prices/farmer/crop_sweet_potato.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "애호박",
+          "image": "purchase-prices/farmer/crop_zucchini.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "키위",
+          "image": "purchase-prices/farmer/crop_kiwi.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "레몬",
+          "image": "purchase-prices/farmer/crop_lemon.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "양파",
+          "image": "purchase-prices/farmer/crop_onion.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "토마토",
+          "image": "purchase-prices/farmer/crop_tomato.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "양배추",
+          "image": "purchase-prices/farmer/crop_cabbage.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "무",
+          "image": "purchase-prices/farmer/crop_radish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "15 쿠키"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fisher",
+      "name": "어부",
+      "items": [
+        {
+          "name": "송어",
+          "image": "purchase-prices/fisher/gf_trout.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "비단잉어",
+          "image": "purchase-prices/fisher/gf_koi.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "철갑상어",
+          "image": "purchase-prices/fisher/gf_sturgeon.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "배스",
+          "image": "purchase-prices/fisher/gf_largemouth_bass.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "강꼬치고기",
+          "image": "purchase-prices/fisher/gf_northern_pike.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "해삼",
+          "image": "purchase-prices/fisher/gf_sea_cucumber.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "피라니아",
+          "image": "purchase-prices/fisher/gf_piranha.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "우렁이",
+          "image": "purchase-prices/fisher/gf_seasnail.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "해마",
+          "image": "purchase-prices/fisher/gf_seahorse_yellow.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "고등어",
+          "image": "purchase-prices/fisher/gf_mackerel.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "연어",
+          "image": "purchase-prices/fisher/gf_salmon.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "오징어",
+          "image": "purchase-prices/fisher/gf_squid.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "깃대돔",
+          "image": "purchase-prices/fisher/gf_moorish_idol.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "거북복",
+          "image": "purchase-prices/fisher/gf_cowfish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "개복치",
+          "image": "purchase-prices/fisher/gf_ocean_sunfish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "쏠배감펭",
+          "image": "purchase-prices/fisher/gf_pterois.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "쑤기미",
+          "image": "purchase-prices/fisher/gf_stonefish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "왕게",
+          "image": "purchase-prices/fisher/gf_red_king_crab.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "바다거북",
+          "image": "purchase-prices/fisher/gf_sea_turtle.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "복어",
+          "image": "purchase-prices/fisher/gf_pufferfish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "날치",
+          "image": "purchase-prices/fisher/gf_flying_fish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "청새치",
+          "image": "purchase-prices/fisher/gf_swordfish.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "실러캔스",
+          "image": "purchase-prices/fisher/gf_coelacanth.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "30 쿠키"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "miner",
+      "name": "광부",
+      "items": [
+        {
+          "name": "석탄",
+          "image": "purchase-prices/miner/mc_coal.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "2 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "11 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "다이아몬드",
+          "image": "purchase-prices/miner/mc_diamond.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "7 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "13 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "54 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "레드스톤",
+          "image": "purchase-prices/miner/mc_redstone.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "5 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "21 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "구리",
+          "image": "purchase-prices/miner/mc_copper_ingot.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "2 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "8 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "청금석",
+          "image": "purchase-prices/miner/mc_lapis_lazuli.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "4 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "7 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "29 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "다이아몬드 원석",
+          "image": "purchase-prices/miner/mc_diamond.png",
+          "prices": [
+            {
+              "label": "심층부",
+              "value": "250 쿠키"
+            }
+          ],
+          "note": "심층부 전용 품목"
+        }
+      ]
+    },
+    {
+      "id": "carpenter",
+      "name": "목수",
+      "items": [
+        {
+          "name": "참나무 심재",
+          "image": "purchase-prices/carpenter/oak_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "자작나무 심재",
+          "image": "purchase-prices/carpenter/birch_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "가문비나무 심재",
+          "image": "purchase-prices/carpenter/spruce_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "정글나무 심재",
+          "image": "purchase-prices/carpenter/jungle_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "짙은 참나무 심재",
+          "image": "purchase-prices/carpenter/dark_oak_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "벚나무 심재",
+          "image": "purchase-prices/carpenter/cherry_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        },
+        {
+          "name": "창백한 참나무 심재",
+          "image": "purchase-prices/carpenter/pale_oak_heartwood.png",
+          "prices": [
+            {
+              "label": "일반",
+              "value": "1 쿠키"
+            },
+            {
+              "label": "고급",
+              "value": "3 쿠키"
+            },
+            {
+              "label": "희귀",
+              "value": "13 쿠키"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
