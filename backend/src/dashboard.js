@@ -11,7 +11,7 @@ const DASHBOARD_DIR = path.join(__dirname, '..', '..', 'dashboard')
 const PURCHASE_CHANNELS = {
     farmer: '1581624777108365343',
     fisher: '1581630956312334497',
-    miner: '1581630991858929785',
+    miner: '1581654548978728991',
     carpenter: '1581631353647136889'
 }
 const PURCHASE_COLORS = {
