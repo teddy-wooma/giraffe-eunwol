@@ -564,3 +564,10 @@ span.ok { color: var(--green); }
     color: var(--muted);
 }
 .purchase-price strong { color: var(--text); font-weight: 600; white-space: nowrap; }
+
+.purchase-note {
+    margin: -8px 0 18px;
+    font-size: 12px;
+    color: var(--muted);
+}
+.purchase-note strong { color: var(--accent); }

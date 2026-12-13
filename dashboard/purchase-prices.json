@@ -222,7 +222,8 @@
             }
           ]
         }
-      ]
+      ],
+      "purchaseOnly": "rare"
     },
     {
       "id": "fisher",
@@ -642,7 +643,8 @@
             }
           ]
         }
-      ]
+      ],
+      "purchaseOnly": "rare"
     },
     {
       "id": "miner",

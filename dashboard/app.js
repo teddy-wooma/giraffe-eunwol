@@ -1048,7 +1048,8 @@ async function openUser(uuid) {
 
 let inactivityTimer = null
 function purchaseItemHtml(job, item) {
-    const priceRows = (item.prices || []).map((price) =>
+    const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
+    const priceRows = prices.map((price) =>
         `<div class="purchase-price"><span>${esc(price.label || '가격')}</span><strong>${esc(price.value || '-')}</strong></div>`
     ).join('')
     const image = item.image
@@ -1059,7 +1060,7 @@ function purchaseItemHtml(job, item) {
         <div class="purchase-item-body">
             <div class="purchase-item-name">${esc(item.name || '-')}</div>
             ${state.purchaseJob === 'all' ? `<div class="purchase-job-badge">${esc(job.name)}</div>` : ''}
-            <div class="purchase-prices">${priceRows}</div>
+            <div class="purchase-prices">${priceRows || '<div class="purchase-price"><span>매입가</span><strong>-</strong></div>'}</div>
         </div>
     </article>`
 }
@@ -1074,7 +1075,7 @@ function renderPurchase() {
     }
     const jobs = (data.jobs || []).filter((job) => state.purchaseJob === 'all' || job.id === state.purchaseJob)
     grid.innerHTML = jobs.map((job) => `<section class="purchase-group">
-        <div class="purchase-group-head"><h3>${esc(job.name)} 상점</h3><span class="muted">${job.items.length}개 품목</span></div>
+        <div class="purchase-group-head"><h3>${esc(job.name)} 상점</h3><span class="muted">${job.purchaseOnly === 'rare' ? '희귀 등급만 매입 · ' : ''}${job.items.length}개 품목</span></div>
         <div class="purchase-grid">${job.items.map((item) => purchaseItemHtml(job, item)).join('')}</div>
     </section>`).join('')
     $('purchaseUpdated').textContent = data.generatedAt ? `업데이트 ${new Date(data.generatedAt).toLocaleString('ko-KR')}` : ''
