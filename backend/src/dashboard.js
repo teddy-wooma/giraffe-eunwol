@@ -10,9 +10,9 @@ const { computeInactivity } = require('./inactivity')
 const DASHBOARD_DIR = path.join(__dirname, '..', '..', 'dashboard')
 const PURCHASE_CHANNELS = {
     farmer: '1581624777108365343',
-    fisher: '1581624823488970833',
-    miner: '1581624870461251594',
-    carpenter: '1581624935288283206'
+    fisher: '1581630956312334497',
+    miner: '1581630991858929785',
+    carpenter: '1581631353647136889'
 }
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
