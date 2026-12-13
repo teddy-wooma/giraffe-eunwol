@@ -1138,14 +1138,17 @@ function setPurchaseDirty() {
     const button = $('purchaseSaveSend')
     if (!button) return
     const count = Object.keys(state.purchaseChanges || {}).length
-    button.disabled = count === 0
+    button.disabled = false
     button.textContent = count > 0 ? `저장 및 전송 (${count})` : '저장 및 전송'
     button.title = count > 0 ? `${count}개 가격 변경사항을 저장하고 디스코드로 전송합니다.` : '수정된 가격이 없습니다.'
 }
 
 async function publishPurchasePrices() {
     const changes = Object.values(state.purchaseChanges || {})
-    if (changes.length === 0) return
+    if (changes.length === 0) {
+        toast('수정된 가격이 없습니다.')
+        return
+    }
     const button = $('purchaseSaveSend')
     if (button) {
         button.disabled = true
