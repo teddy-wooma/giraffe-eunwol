@@ -14,6 +14,13 @@ const PURCHASE_CHANNELS = {
     miner: '1581630991858929785',
     carpenter: '1581631353647136889'
 }
+const PURCHASE_COLORS = {
+    farmer: 0x7bbf4a,
+    fisher: 0x4f9dd8,
+    miner: 0xd4a84b,
+    carpenter: 0xb07a4a
+}
+const PUBLIC_IMAGE_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org'
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
 
@@ -627,14 +634,22 @@ function publishPurchasePrices(body, actor, ip) {
         const channelId = PURCHASE_CHANNELS[job.id]
         if (!channelId) continue
         const title = `[${date}-(${weekday}) ${job.name} 매입가]`
-        const lines = [`**${job.name} 매입가**`, '']
+        const embeds = []
         for (const item of job.items || []) {
             const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
             if (prices.length === 0) continue
-            lines.push(`• ${item.name} — ${prices.map((price) => `${price.label} ${price.value}`).join(' / ')}`)
+            const description = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
+                (item.note ? `\n*${item.note}*` : '')
+            embeds.push({
+                title: String(item.name || '-').slice(0, 256),
+                description,
+                color: PURCHASE_COLORS[job.id] || 0x5865f2,
+                thumbnail: item.image
+                    ? { url: `${PUBLIC_IMAGE_BASE}/${item.image}` }
+                    : undefined
+            })
         }
-        let content = lines.join('\n')
-        if (content.length > 1900) content = content.slice(0, 1890) + '\n…'
+        const content = JSON.stringify({ header: `**${job.name} 매입가**`, embeds })
         const info = db.prepare(`INSERT INTO purchase_price_posts
             (job_id, channel_id, title, content, status, created_at)
             VALUES (?, ?, ?, ?, 'pending', ?)`)

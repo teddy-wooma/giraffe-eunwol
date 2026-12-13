@@ -212,12 +212,23 @@ async function pollPurchasePosts() {
                 const channel = await client.channels.fetch(String(post.channel_id))
                 if (channel == null) throw new Error('채널을 찾을 수 없습니다: ' + post.channel_id)
                 const name = String(post.title || '매입가').slice(0, 100)
-                const content = String(post.content || '').slice(0, 2000)
+                let payload = null
+                try {
+                    payload = JSON.parse(String(post.content || ''))
+                } catch (_) {
+                    payload = null
+                }
+                const embeds = payload && Array.isArray(payload.embeds) ? payload.embeds : []
+                const header = payload && typeof payload.header === 'string' ? payload.header : ''
+                const firstEmbeds = embeds.slice(0, 10)
+                const firstMessage = { content: header || (embeds.length === 0 ? String(post.content || '').slice(0, 2000) : '') }
+                if (firstEmbeds.length > 0) firstMessage.embeds = firstEmbeds
+
                 let thread
                 if (channel.type === ChannelType.GuildForum) {
                     thread = await channel.threads.create({
                         name,
-                        message: { content }
+                        message: firstMessage
                     })
                 } else if (channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildAnnouncement) {
                     thread = await channel.threads.create({
@@ -226,12 +237,15 @@ async function pollPurchasePosts() {
                         type: ChannelType.PublicThread,
                         reason: '직업 상점 매입가 업데이트'
                     })
-                    await thread.send({ content })
+                    await thread.send(firstMessage)
                 } else {
                     throw new Error('지원하지 않는 채널 형식입니다: ' + channel.type)
                 }
+                for (let i = 10; i < embeds.length; i += 10) {
+                    await thread.send({ embeds: embeds.slice(i, i + 10) })
+                }
                 await backend.updatePurchasePost(post.id, 'sent', thread.id, null)
-                console.log(`[bot] 매입가 게시 생성: ${post.job_id} → ${thread.id}`)
+                console.log(`[bot] 매입가 게시 생성: ${post.job_id} → ${thread.id} (${embeds.length}개 항목)`)
             } catch (err) {
                 console.error(`[bot] 매입가 전송 실패 ${post.id}:`, err.message)
                 await backend.updatePurchasePost(post.id, 'failed', null, err.message).catch(() => {})
