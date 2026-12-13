@@ -1,0 +1,141 @@
+openapi: 3.1.0
+info:
+  title: 은월마을 매입가 API
+  version: 1.0.0
+  description: 모드에서 직업 상점 매입가를 조회하는 읽기 전용 API
+servers:
+  - url: https://eunwol.duckdns.org
+paths:
+  /v1/purchase-prices:
+    get:
+      summary: 전체 매입가 조회
+      operationId: getPurchasePrices
+      parameters:
+        - name: job
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, farmer, fisher, miner, carpenter]
+            default: all
+      responses:
+        '200':
+          description: 매입가 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchasePricesResponse'
+        '400':
+          description: 잘못된 직업
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/purchase-prices/{job}:
+    get:
+      summary: 직업별 매입가 조회
+      operationId: getPurchasePricesByJob
+      parameters:
+        - name: job
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [farmer, fisher, miner, carpenter]
+      responses:
+        '200':
+          description: 매입가 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchasePricesResponse'
+        '400':
+          description: 잘못된 직업
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    PurchasePricesResponse:
+      type: object
+      required: [ok, updatedAt, job, jobs, counts]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        source:
+          type: [string, 'null']
+        updatedAt:
+          type: [string, 'null']
+          format: date-time
+        job:
+          type: string
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Job'
+        counts:
+          type: object
+          required: [jobs, items]
+          properties:
+            jobs:
+              type: integer
+            items:
+              type: integer
+    Job:
+      type: object
+      required: [id, name, purchaseOnly, items]
+      properties:
+        id:
+          type: string
+          enum: [farmer, fisher, miner, carpenter]
+        name:
+          type: string
+        purchaseOnly:
+          type: [string, 'null']
+          enum: [rare, null]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+    Item:
+      type: object
+      required: [name, image, note, prices]
+      properties:
+        name:
+          type: string
+        image:
+          type: [string, 'null']
+          format: uri
+        note:
+          type: [string, 'null']
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Price'
+    Price:
+      type: object
+      required: [label, value, amount, currency, updatedAt]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        amount:
+          type: [number, 'null']
+        currency:
+          type: string
+        updatedAt:
+          type: [string, 'null']
+          format: date-time
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string

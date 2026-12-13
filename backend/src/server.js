@@ -2,6 +2,8 @@
 
 const http = require('node:http')
 const crypto = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
 const { open, tx } = require('./db')
 const jwt = require('./jwt')
 const { verifyMinecraftToken } = require('./mojang')
@@ -1959,6 +1961,93 @@ async function modEvents(ctx) {
 }
 
 // -----------------------------------------------------------------------------
+// 공개 매입가 API (모드 조회용)
+// -----------------------------------------------------------------------------
+
+function purchasePriceAmount(value) {
+    const match = String(value || '').match(/([0-9][0-9,]*)/)
+    if (!match) return null
+    return Number(match[1].replace(/,/g, ''))
+}
+
+async function publicPurchasePrices(ctx) {
+    const { db, url, params, res } = ctx
+    const baseFile = path.join(__dirname, '..', '..', 'dashboard', 'purchase-prices.json')
+    const data = JSON.parse(fs.readFileSync(baseFile, 'utf8'))
+    const overrides = new Map()
+    try {
+        for (const row of db.prepare('SELECT job_id, item_name, price_label, price_value, updated_at FROM purchase_price_overrides').all()) {
+            overrides.set(`${row.job_id}\u0000${row.item_name}\u0000${row.price_label}`, row)
+        }
+    } catch (_) {
+        // 가격 수정 테이블이 아직 없으면 기본값만 반환한다.
+    }
+
+    const requested = String(params[0] || url.searchParams.get('job') || 'all').trim()
+    if (requested !== 'all' && !['farmer', 'fisher', 'miner', 'carpenter'].includes(requested)) {
+        throw new ApiError(400, 'BAD_JOB', 'job must be all, farmer, fisher, miner, or carpenter')
+    }
+
+    const imageBase = (process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org').replace(/\/+$/, '')
+    let latest = data.generatedAt || null
+    const jobs = []
+    for (const job of data.jobs || []) {
+        if (requested !== 'all' && job.id !== requested) continue
+        const items = []
+        for (const item of job.items || []) {
+            const visible = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
+            if (visible.length === 0) continue
+            const prices = visible.map((price) => {
+                const row = overrides.get(`${job.id}\u0000${item.name}\u0000${price.label}`)
+                const value = row ? row.price_value : price.value
+                return {
+                    label: price.label,
+                    value,
+                    amount: purchasePriceAmount(value),
+                    currency: '쿠키',
+                    updatedAt: row ? row.updated_at : null
+                }
+            })
+            for (const price of prices) {
+                if (price.updatedAt && (!latest || price.updatedAt > latest)) latest = price.updatedAt
+            }
+            items.push({
+                name: item.name,
+                image: item.image ? `${imageBase}/${item.image.replace(/^\/+/, '')}` : null,
+                note: item.note || null,
+                prices
+            })
+        }
+        jobs.push({
+            id: job.id,
+            name: job.name,
+            purchaseOnly: job.purchaseOnly || null,
+            items
+        })
+    }
+
+    for (const row of overrides.values()) {
+        if (row.updated_at && (!latest || row.updated_at > latest)) latest = row.updated_at
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            source: data.source || null,
+            updatedAt: latest,
+            job: requested,
+            jobs,
+            counts: {
+                jobs: jobs.length,
+                items: jobs.reduce((sum, job) => sum + job.items.length, 0)
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
 // 관리자 핸들러
 // -----------------------------------------------------------------------------
 
@@ -2280,6 +2369,7 @@ const routes = [
     ['GET', /^\/v1\/admin\/audit$/, adminAudit, true],
     ['GET', /^\/v1\/admin\/requests$/, adminRequests, true],
     ['POST', /^\/v1\/admin\/requests\/([^/]+)\/decision$/, adminDecision, true],
+    ['GET', /^\/v1\/purchase-prices(?:\/([^/]+))?$/, publicPurchasePrices, false],
     ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
     ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],
