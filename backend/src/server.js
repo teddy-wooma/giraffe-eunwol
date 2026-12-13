@@ -1994,6 +1994,32 @@ async function adminRequests(ctx) {
     return { status: 200, payload: { ok: true, requests: rows } }
 }
 
+async function adminPurchasePosts(ctx) {
+    const { db, url } = ctx
+    const limit = Math.min(Number(url.searchParams.get('limit') || 20), 50)
+    const rows = db.prepare(
+        `SELECT id, job_id, channel_id, title, content, status, created_at
+         FROM purchase_price_posts WHERE status = 'pending' ORDER BY id ASC LIMIT ?`
+    ).all(limit)
+    return { status: 200, payload: { ok: true, posts: rows } }
+}
+
+async function adminPurchasePostUpdate(ctx) {
+    const { db, body, params } = ctx
+    const id = Number(params[0])
+    const status = String(body.status || '')
+    if (!Number.isInteger(id) || !['sent', 'failed'].includes(status)) {
+        throw new ApiError(400, 'BAD_REQUEST', 'status must be sent or failed')
+    }
+    const result = db.prepare(
+        `UPDATE purchase_price_posts
+         SET status = ?, thread_id = ?, error = ?, sent_at = ?
+         WHERE id = ? AND status = 'pending'`
+    ).run(status, body.threadId ? String(body.threadId) : null, body.error ? String(body.error).slice(0, 1000) : null, new Date().toISOString(), id)
+    if (result.changes === 0) throw new ApiError(404, 'NOT_FOUND', 'pending post not found')
+    return { status: 200, payload: { ok: true } }
+}
+
 async function adminDecision(ctx) {
     const { db, body, params, actor } = ctx
     const requestId = params[0]
@@ -2254,6 +2280,8 @@ const routes = [
     ['GET', /^\/v1\/admin\/audit$/, adminAudit, true],
     ['GET', /^\/v1\/admin\/requests$/, adminRequests, true],
     ['POST', /^\/v1\/admin\/requests\/([^/]+)\/decision$/, adminDecision, true],
+    ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
+    ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/unban$/, adminUnban, true],
     ['GET', /^\/v1\/admin\/users\/([^/]+)$/, adminUser, true],

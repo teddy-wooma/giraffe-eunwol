@@ -8,6 +8,12 @@ const jwt = require('./jwt')
 const { computeInactivity } = require('./inactivity')
 
 const DASHBOARD_DIR = path.join(__dirname, '..', '..', 'dashboard')
+const PURCHASE_CHANNELS = {
+    farmer: '1581624777108365343',
+    fisher: '1581624823488970833',
+    miner: '1581624870461251594',
+    carpenter: '1581624935288283206'
+}
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
 
@@ -500,6 +506,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS purchase_price_overrides (
     PRIMARY KEY (job_id, item_name, price_label)
 )`)
 
+db.exec(`CREATE TABLE IF NOT EXISTS purchase_price_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    thread_id TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+)`)
+
 function displayNameOverrides() {
     const map = new Map()
     for (const row of allRows('SELECT nickname_key, display_name FROM dashboard_display_names')) {
@@ -580,6 +599,47 @@ function setPurchasePrice(body, actor, ip) {
         .run(jobId, itemName, label, value, now, actor)
     audit(actor, 'purchase_price_update', null, { job: jobId, item: itemName, label, value, ip })
     return { ok: true, value, updatedAt: now }
+}
+
+function publishPurchasePrices(body, actor, ip) {
+    const changes = Array.isArray(body.changes) ? body.changes.slice(0, 200) : []
+    if (changes.length === 0) return { ok: false, error: 'NO_CHANGES' }
+
+    const changedJobs = new Set()
+    for (const change of changes) {
+        const result = setPurchasePrice(change, actor, ip)
+        if (!result.ok) return { ok: false, error: result.error || 'BAD_REQUEST' }
+        changedJobs.add(String(change.job || '').trim())
+    }
+
+    const data = apiPurchasePrices()
+    const now = new Date(Date.now() + 9 * 60 * 60 * 1000)
+    const date = now.toISOString().slice(0, 10)
+    const weekday = ['일', '월', '화', '수', '목', '금', '토'][now.getUTCDay()]
+    const queued = []
+
+    for (const job of data.jobs || []) {
+        if (!changedJobs.has(job.id)) continue
+        const channelId = PURCHASE_CHANNELS[job.id]
+        if (!channelId) continue
+        const title = `[${date}-(${weekday}) ${job.name} 매입가]`
+        const lines = [`**${job.name} 매입가**`, '']
+        for (const item of job.items || []) {
+            const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
+            if (prices.length === 0) continue
+            lines.push(`• ${item.name} — ${prices.map((price) => `${price.label} ${price.value}`).join(' / ')}`)
+        }
+        let content = lines.join('\n')
+        if (content.length > 1900) content = content.slice(0, 1890) + '\n…'
+        const info = db.prepare(`INSERT INTO purchase_price_posts
+            (job_id, channel_id, title, content, status, created_at)
+            VALUES (?, ?, ?, ?, 'pending', ?)`)
+            .run(job.id, channelId, title, content, new Date().toISOString())
+        queued.push({ id: Number(info.lastInsertRowid), job: job.name, title })
+    }
+
+    audit(actor, 'purchase_price_publish', null, { changedJobs: [...changedJobs], queued: queued.length, ip })
+    return { ok: true, queued }
 }
 
 function apiGroups() {
@@ -926,6 +986,16 @@ function apiReports(limit = 100) {
             }
             if (p === '/api/purchase-prices' && req.method === 'GET') {
                 sendJson(res, 200, { ok: true, data: apiPurchasePrices() })
+                return true
+            }
+            if (p === '/api/purchase-prices/publish' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = publishPurchasePrices(body, me.name || me.sub || 'admin', ip)
+                if (!result.ok) {
+                    sendJson(res, result.error === 'NO_CHANGES' ? 400 : 400, { ok: false, error: result.error })
+                } else {
+                    sendJson(res, 200, { ok: true, queued: result.queued })
+                }
                 return true
             }
             if (p === '/api/purchase-prices' && req.method === 'POST') {

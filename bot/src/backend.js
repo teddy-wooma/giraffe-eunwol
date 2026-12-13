@@ -46,6 +46,22 @@ class Backend {
         })
     }
 
+    async listPurchasePosts() {
+        const res = await this.request('GET', '/v1/admin/purchase-posts?limit=20')
+        if (res.status !== 200 || res.body == null) {
+            throw new Error(`purchase posts 조회 실패 (${res.status})`)
+        }
+        return res.body.posts || []
+    }
+
+    async updatePurchasePost(id, status, threadId, error) {
+        return this.request('POST', `/v1/admin/purchase-posts/${id}`, {
+            status,
+            threadId: threadId || null,
+            error: error || null
+        })
+    }
+
     async overview() {
         const res = await this.request('GET', '/v1/admin/overview')
         return res.body

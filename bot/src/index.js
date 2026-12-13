@@ -64,6 +64,7 @@ const client = new Client({
 let forumChannel = null
 let pollTimer = null
 let polling = false
+let purchasePolling = false
 
 // -----------------------------------------------------------------------------
 // 유틸
@@ -198,6 +199,35 @@ async function poll() {
         console.error('[bot] pending 조회 실패:', err.message)
     } finally {
         polling = false
+    }
+}
+
+async function pollPurchasePosts() {
+    if (purchasePolling) return
+    purchasePolling = true
+    try {
+        const posts = await backend.listPurchasePosts()
+        for (const post of posts) {
+            try {
+                const channel = await client.channels.fetch(String(post.channel_id))
+                if (channel == null || channel.type !== ChannelType.GuildForum) {
+                    throw new Error('포럼 채널이 아닙니다: ' + post.channel_id)
+                }
+                const thread = await channel.threads.create({
+                    name: String(post.title || '매입가').slice(0, 100),
+                    message: { content: String(post.content || '').slice(0, 2000) }
+                })
+                await backend.updatePurchasePost(post.id, 'sent', thread.id, null)
+                console.log(`[bot] 매입가 포럼 생성: ${post.job_id} → ${thread.id}`)
+            } catch (err) {
+                console.error(`[bot] 매입가 포럼 전송 실패 ${post.id}:`, err.message)
+                await backend.updatePurchasePost(post.id, 'failed', null, err.message).catch(() => {})
+            }
+        }
+    } catch (err) {
+        console.error('[bot] 매입가 큐 조회 실패:', err.message)
+    } finally {
+        purchasePolling = false
     }
 }
 
@@ -525,6 +555,9 @@ client.once(Events.ClientReady, async (readyClient) => {
 
     await poll()
     pollTimer = setInterval(poll, config.pollMs)
+
+    await pollPurchasePosts()
+    setInterval(pollPurchasePosts, 10000)
 
     await syncDashboardDecisions()
     setInterval(syncDashboardDecisions, 15000)

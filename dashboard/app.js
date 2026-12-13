@@ -1,6 +1,6 @@
 'use strict'
 
-const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false, purchaseJob: 'all', purchaseData: null }
+const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false, purchaseJob: 'all', purchaseData: null, purchaseChanges: {} }
 
 function $(id) { return document.getElementById(id) }
 
@@ -1107,7 +1107,7 @@ function bindPurchaseEditors(grid) {
     })
 }
 
-async function savePurchasePrice(el) {
+function savePurchasePrice(el) {
     el.classList.remove('editing')
     const oldValue = el.dataset.old != null ? el.dataset.old : el.textContent.trim()
     const value = el.textContent.replace(/\s+/g, ' ').trim()
@@ -1118,36 +1118,53 @@ async function savePurchasePrice(el) {
     }
     if (value === oldValue) return
 
-    el.classList.add('saving')
-    el.setAttribute('contenteditable', 'false')
+    el.dataset.old = value
+    el.textContent = value
+    const job = (state.purchaseData.jobs || []).find((entry) => entry.id === el.dataset.job)
+    const item = job && (job.items || []).find((entry) => entry.name === el.dataset.item)
+    const price = item && (item.prices || []).find((entry) => entry.label === el.dataset.label)
+    if (price) price.value = value
+    const key = [el.dataset.job, el.dataset.item, el.dataset.label].join('\u0000')
+    state.purchaseChanges[key] = {
+        job: el.dataset.job,
+        item: el.dataset.item,
+        label: el.dataset.label,
+        value
+    }
+    setPurchaseDirty()
+}
+
+function setPurchaseDirty() {
+    const button = $('purchaseSaveSend')
+    if (!button) return
+    const count = Object.keys(state.purchaseChanges || {}).length
+    button.disabled = count === 0
+    button.textContent = count > 0 ? `저장 및 전송 (${count})` : '저장 및 전송'
+    button.title = count > 0 ? `${count}개 가격 변경사항을 저장하고 디스코드로 전송합니다.` : '수정된 가격이 없습니다.'
+}
+
+async function publishPurchasePrices() {
+    const changes = Object.values(state.purchaseChanges || {})
+    if (changes.length === 0) return
+    const button = $('purchaseSaveSend')
+    if (button) {
+        button.disabled = true
+        button.textContent = '전송 중…'
+    }
     try {
-        const result = await api('/api/purchase-prices', {
+        const result = await api('/api/purchase-prices/publish', {
             method: 'POST',
-            body: JSON.stringify({
-                job: el.dataset.job,
-                item: el.dataset.item,
-                label: el.dataset.label,
-                value
-            })
+            body: JSON.stringify({ changes })
         })
-        if (!result.ok) throw new Error(result.error || '저장 실패')
-        el.dataset.old = value
-        el.textContent = value
-        const job = (state.purchaseData.jobs || []).find((entry) => entry.id === el.dataset.job)
-        const item = job && (job.items || []).find((entry) => entry.name === el.dataset.item)
-        const price = item && (item.prices || []).find((entry) => entry.label === el.dataset.label)
-        if (price) {
-            price.value = value
-            price.edited = true
-            price.editedAt = result.updatedAt
-        }
-        toast('매입가를 수정했습니다.')
+        state.purchaseChanges = {}
+        setPurchaseDirty()
+        const queued = Array.isArray(result.queued) ? result.queued : []
+        toast(queued.length > 0
+            ? `저장 완료 · ${queued.length}개 포럼 전송 대기`
+            : '저장 완료')
     } catch (err) {
-        el.textContent = oldValue
-        toast('매입가 수정 실패: ' + err.message)
-    } finally {
-        el.classList.remove('saving')
-        el.setAttribute('contenteditable', 'true')
+        toast('저장/전송 실패: ' + err.message)
+        setPurchaseDirty()
     }
 }
 
@@ -1159,6 +1176,7 @@ async function loadPurchase() {
         state.purchaseData = payload.data
     }
     renderPurchase()
+    setPurchaseDirty()
 }
 
 function bindPurchaseTabs() {
@@ -1171,6 +1189,8 @@ function bindPurchaseTabs() {
             renderPurchase()
         })
     })
+    const saveButton = $('purchaseSaveSend')
+    if (saveButton) saveButton.addEventListener('click', publishPurchasePrices)
 }
 
 
