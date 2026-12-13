@@ -741,15 +741,15 @@
           ]
         },
         {
-          "name": "다이아몬드 원석",
-          "image": "purchase-prices/miner/mc_diamond.png",
+          "name": "네더라이트 주괴",
+          "image": "purchase-prices/miner/mc_netherite_ingot.png",
           "prices": [
             {
-              "label": "강화된",
+              "label": "등급 없음",
               "value": "250 쿠키"
             }
           ],
-          "note": "심층부 전용 품목"
+          "note": "등급이 없는 품목"
         }
       ]
     },
