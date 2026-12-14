@@ -5,13 +5,34 @@
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "https://eunwol.duckdns.org" },
-    { "key": "uuid", "value": "03968579-23de-4c91-961a-caf98a73df5c" },
-    { "key": "name", "value": "minhyeon00" },
-    { "key": "job", "value": "요리사" },
-    { "key": "masteryLevel", "value": "25" },
-    { "key": "jobTier", "value": "2" },
-    { "key": "toolEnhanceStage", "value": "17" }
+    {
+      "key": "baseUrl",
+      "value": "https://eunwol.duckdns.org"
+    },
+    {
+      "key": "uuid",
+      "value": "03968579-23de-4c91-961a-caf98a73df5c"
+    },
+    {
+      "key": "name",
+      "value": "minhyeon00"
+    },
+    {
+      "key": "job",
+      "value": "요리사"
+    },
+    {
+      "key": "masteryLevel",
+      "value": "25"
+    },
+    {
+      "key": "jobTier",
+      "value": "2"
+    },
+    {
+      "key": "toolEnhanceStage",
+      "value": "17"
+    }
   ],
   "item": [
     {
@@ -21,8 +42,14 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/v1/health",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "v1", "health"]
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "health"
+          ]
         }
       },
       "event": [
@@ -45,11 +72,24 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/v1/player/profile?uuid={{uuid}}&name={{name}}",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "v1", "player", "profile"],
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "player",
+            "profile"
+          ],
           "query": [
-            { "key": "uuid", "value": "{{uuid}}" },
-            { "key": "name", "value": "{{name}}" }
+            {
+              "key": "uuid",
+              "value": "{{uuid}}"
+            },
+            {
+              "key": "name",
+              "value": "{{name}}"
+            }
           ]
         }
       },
@@ -71,17 +111,31 @@
       "request": {
         "method": "POST",
         "header": [
-          { "key": "Content-Type", "value": "application/json" }
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
         ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"uuid\": \"{{uuid}}\",\n  \"player\": \"{{name}}\",\n  \"job\": \"{{job}}\",\n  \"masteryLevel\": {{masteryLevel}},\n  \"jobTier\": {{jobTier}},\n  \"toolEnhanceStage\": {{toolEnhanceStage}},\n  \"inventory\": []\n}",
-          "options": { "raw": { "language": "json" } }
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         },
         "url": {
           "raw": "{{baseUrl}}/api/v1/calc/rank",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "v1", "calc", "rank"]
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "calc",
+            "rank"
+          ]
         }
       },
       "event": [
@@ -104,10 +158,106 @@
         "header": [],
         "url": {
           "raw": "{{baseUrl}}/api/v1/prices",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "v1", "prices"]
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "prices"
+          ]
         }
       }
+    },
+    {
+      "name": "5. 시세 새로고침 (완성품)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"target\": \"products\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/prices/refresh",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "prices",
+            "refresh"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('refresh ok', function () { var j = pm.response.json(); pm.expect(j.ok).to.eql(true); pm.expect(j.target).to.eql('products'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. 시세 새로고침 (구매)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"target\": \"purchase\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/prices/refresh",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "v1",
+            "prices",
+            "refresh"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('refresh ok', function () { var j = pm.response.json(); pm.expect(j.ok).to.eql(true); pm.expect(j.target).to.eql('purchase'); });"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
