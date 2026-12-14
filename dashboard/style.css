@@ -597,3 +597,82 @@ span.ok { color: var(--green); }
     opacity: 0.5;
     cursor: wait;
 }
+
+/* 변동 시세 */
+.market-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.market-filters select,
+.market-filters input {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+}
+.market-filters input { min-width: 210px; flex: 1; }
+.market-excel { text-decoration: none; font-size: 12px; }
+.market-summary { margin: 0 0 14px; }
+.market-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 10px;
+}
+.market-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+}
+.market-card-head { display: flex; align-items: flex-start; gap: 9px; }
+.market-icon {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.04);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.market-icon img { width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated; }
+.market-title { min-width: 0; flex: 1; }
+.market-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.market-meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.market-trend {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.market-trend.up, .market-change.up { color: #5fd38d; background: rgba(95,211,141,0.10); }
+.market-trend.down, .market-change.down { color: #ff7b7b; background: rgba(255,123,123,0.10); }
+.market-trend.same, .market-change.same { color: var(--muted); background: rgba(255,255,255,0.05); }
+.market-price-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 12px;
+    gap: 8px;
+}
+.market-price-row strong { font-size: 16px; }
+.market-price-row span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.market-change-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+}
+.market-change { font-size: 11px; padding: 3px 6px; border-radius: 6px; white-space: nowrap; }
+@media (max-width: 760px) {
+    .market-filters input { min-width: 100%; flex-basis: 100%; }
+    .market-grid { grid-template-columns: 1fr; }
+}

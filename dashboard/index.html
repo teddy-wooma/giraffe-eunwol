@@ -52,6 +52,7 @@
         <button class="tab" data-tab="inactivity">미접 리포트</button>
         <button class="tab" data-tab="users">마을원</button>
         <button class="tab" data-tab="purchase">매입가</button>
+        <button class="tab" data-tab="market">변동시세</button>
         <button class="tab" data-tab="audit">로그</button>
         <a class="tab" href="/security.html" id="securityTab">보안 <span id="securityBadge" class="badge hidden">0</span></a>
         <button class="tab" data-tab="reports">로그 신고</button>
@@ -128,6 +129,38 @@
         </div>
         <p class="purchase-note">가격을 <strong>클릭</strong>해서 수정할 수 있습니다. Enter 저장 · Esc 취소.</p>
         <div id="purchaseGrid" class="purchase-groups">
+            <p class="muted">불러오는 중…</p>
+        </div>
+    </section>
+
+    <section class="panel" id="panel-market">
+        <div class="panel-head">
+            <h2>변동 시세</h2>
+            <div class="panel-actions">
+                <span id="marketUpdated" class="muted"></span>
+                <button id="marketRefresh" class="ghost">새로고침</button>
+            </div>
+        </div>
+        <div class="market-filters">
+            <select id="marketShop" aria-label="상점">
+                <option value="">전체 상점</option>
+            </select>
+            <select id="marketTrend" aria-label="추세">
+                <option value="">전체 추세</option>
+                <option value="up">상승만</option>
+                <option value="down">하락만</option>
+            </select>
+            <select id="marketSort" aria-label="정렬">
+                <option value="up">상승률순</option>
+                <option value="down">하락률순</option>
+                <option value="price">가격순</option>
+                <option value="name">이름순</option>
+            </select>
+            <input id="marketQuery" type="search" placeholder="아이템 이름 / 초성 검색">
+            <a id="marketExcel" class="ghost market-excel" href="https://giraffemc.com/api/prices/xlsx" target="_blank" rel="noopener">엑셀 다운로드</a>
+        </div>
+        <p class="market-summary muted" id="marketSummary">불러오는 중…</p>
+        <div id="marketGrid" class="market-grid">
             <p class="muted">불러오는 중…</p>
         </div>
     </section>
@@ -283,7 +316,7 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=20261213d"></script>
+<script src="/app.js?v=20261215a"></script>
 <script>
 (async function () {
     try {
@@ -310,5 +343,6 @@
 </script>
 </body>
 </html>
+
 
 

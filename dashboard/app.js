@@ -1,6 +1,6 @@
 'use strict'
 
-const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false, purchaseJob: 'all', purchaseData: null, purchaseChanges: {} }
+const state = { tab: 'online', me: null, gMessages: [], gHasMore: false, gOldestId: null, gLoading: false, purchaseJob: 'all', purchaseData: null, purchaseChanges: {}, marketShops: [], marketTimer: null, marketLoading: false }
 
 function $(id) { return document.getElementById(id) }
 
@@ -1208,6 +1208,125 @@ function bindPurchaseTabs() {
 }
 
 
+function marketParams() {
+    const params = new URLSearchParams()
+    const shop = $('marketShop').value
+    const trend = $('marketTrend').value
+    const sort = $('marketSort').value
+    const q = $('marketQuery').value.trim()
+    if (shop) params.set('shop', shop)
+    if (trend) params.set('trend', trend)
+    if (sort) params.set('sort', sort)
+    if (q) params.set('q', q)
+    return params
+}
+
+function populateMarketShops(shops) {
+    const select = $('marketShop')
+    if (!select || !Array.isArray(shops) || shops.length === 0) return
+    const current = select.value
+    select.innerHTML = '<option value="">전체 상점</option>' +
+        shops.map((shop) => `<option value="${escAttr(shop.name)}">${esc(shop.name)}</option>`).join('')
+    select.value = current
+}
+
+function marketTrendText(trend) {
+    if (trend === 'up') return '▲ 상승'
+    if (trend === 'down') return '▼ 하락'
+    return '— 동일'
+}
+
+function renderMarket(data) {
+    const grid = $('marketGrid')
+    if (!grid) return
+    const items = Array.isArray(data.items) ? data.items : []
+    const nextAt = (data.shops || []).map((shop) => shop.nextChangeAt).filter(Boolean).sort()[0]
+    const nextText = nextAt ? new Date(nextAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '-'
+    $('marketUpdated').textContent = data.updatedAt ? `기준 ${data.updatedAt}` : ''
+    $('marketSummary').textContent = `${items.length}개 상품 · 다음 변동 ${nextText}`
+
+    const params = marketParams()
+    const excel = $('marketExcel')
+    if (excel) {
+        const query = params.toString()
+        excel.href = 'https://giraffemc.com/api/prices/xlsx' + (query ? '?' + query : '')
+    }
+
+    if (items.length === 0) {
+        grid.innerHTML = '<p class="muted">조건에 맞는 상품이 없습니다.</p>'
+        return
+    }
+
+    grid.innerHTML = items.map((item) => {
+        const trend = ['up', 'down', 'same'].includes(item.trend) ? item.trend : 'same'
+        const percent = Number(item.changePercent || 0)
+        const change = Number(item.change || 0)
+        const sign = (value) => value > 0 ? '+' + value : String(value)
+        const percentText = (percent > 0 ? '+' : '') + percent.toFixed(2) + '%'
+        return `<article class="market-card">
+            <div class="market-card-head">
+                <div class="market-icon"><img src="${escAttr(item.icon || '')}" alt="" loading="lazy" onerror="this.remove()"></div>
+                <div class="market-title">
+                    <div class="market-name" title="${escAttr(item.name || '')}">${esc(item.baseName || item.name || '-')}</div>
+                    <div class="market-meta">${esc(item.shop || '-')} · ${esc(item.grade || '-')}</div>
+                </div>
+                <span class="market-trend ${trend}">${marketTrendText(trend)}</span>
+            </div>
+            <div class="market-price-row">
+                <strong>${esc(item.price)} ${esc(item.currency || '')}</strong>
+                <span>기준 ${esc(item.basePrice)}</span>
+            </div>
+            <div class="market-change-row">
+                <span class="market-change ${trend}">${sign(change)} (${percentText})</span>
+                <span class="muted">기준가 대비</span>
+            </div>
+        </article>`
+    }).join('')
+}
+
+async function loadMarket() {
+    if (state.marketLoading) return
+    state.marketLoading = true
+    try {
+        const params = marketParams()
+        const query = params.toString()
+        const res = await fetch('https://giraffemc.com/prices.json' + (query ? '?' + query : ''), { cache: 'no-store' })
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        const data = await res.json()
+        if (state.marketShops.length === 0 && Array.isArray(data.shops)) {
+            state.marketShops = data.shops
+            populateMarketShops(data.shops)
+        }
+        renderMarket(data)
+    } catch (err) {
+        const grid = $('marketGrid')
+        if (grid) grid.innerHTML = '<p class="muted">변동 시세를 불러오지 못했습니다: ' + esc(err.message) + '</p>'
+        const summary = $('marketSummary')
+        if (summary) summary.textContent = '불러오기 실패'
+    } finally {
+        state.marketLoading = false
+    }
+}
+
+function bindMarketFilters() {
+    const reload = () => loadMarket().catch(() => {})
+    for (const id of ['marketShop', 'marketTrend', 'marketSort']) {
+        const el = $(id)
+        if (el) el.addEventListener('change', reload)
+    }
+    const query = $('marketQuery')
+    if (query) {
+        let timer = null
+        query.addEventListener('input', () => {
+            clearTimeout(timer)
+            timer = setTimeout(reload, 300)
+        })
+    }
+    const refresh = $('marketRefresh')
+    if (refresh) refresh.addEventListener('click', reload)
+}
+
+
 function switchTab(tab) {
     state.tab = tab
     document.querySelectorAll('.tab').forEach((el) => {
@@ -1220,11 +1339,18 @@ function switchTab(tab) {
     if (tab === 'pending') loadPending().catch(() => {})
     if (tab === 'banned') loadBanned().catch(() => {})
     if (inactivityTimer != null) { clearInterval(inactivityTimer); inactivityTimer = null }
+    if (state.marketTimer != null) { clearInterval(state.marketTimer); state.marketTimer = null }
     if (tab === 'inactivity') {
         loadInactivity().catch(() => {})
         inactivityTimer = setInterval(() => {
             if (state.tab === 'inactivity') loadInactivity().catch(() => {})
         }, 60000)
+    }
+    if (tab === 'market') {
+        loadMarket().catch(() => {})
+        state.marketTimer = setInterval(() => {
+            if (state.tab === 'market') loadMarket().catch(() => {})
+        }, 30000)
     }
     if (tab === 'users') loadUsers($('userSearch').value).catch(() => {})
     if (tab === 'purchase') loadPurchase().catch((err) => { const grid = $('purchaseGrid'); if (grid) grid.innerHTML = '<p class="muted">불러오기 실패: ' + esc(err.message) + '</p>' })
@@ -1966,6 +2092,7 @@ function setupMessageMenu() {
 }
 
 bindPurchaseTabs()
+bindMarketFilters()
 setupMessageMenu()
 
 
