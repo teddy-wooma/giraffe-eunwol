@@ -980,7 +980,8 @@ function apiReports(limit = 100) {
             return true
         }
 
-        if (!p.startsWith('/api/')) return false
+        // 계산모드 API(/api/v1/...)는 메인 서버 라우트가 인증 없이 처리한다.
+        if (!p.startsWith('/api/') || p.startsWith('/api/v1/')) return false
 
         const me = session(req)
         if (me == null) {
