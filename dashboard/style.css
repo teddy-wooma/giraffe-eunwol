@@ -620,7 +620,7 @@ span.ok { color: var(--green); }
 .market-summary { margin: 0 0 14px; }
 .market-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 10px;
 }
 .market-card {
@@ -672,6 +672,9 @@ span.ok { color: var(--green); }
     margin-top: 8px;
 }
 .market-change { font-size: 11px; padding: 3px 6px; border-radius: 6px; white-space: nowrap; }
+@media (max-width: 1100px) {
+    .market-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
     .market-filters input { min-width: 100%; flex-basis: 100%; }
     .market-grid { grid-template-columns: 1fr; }
