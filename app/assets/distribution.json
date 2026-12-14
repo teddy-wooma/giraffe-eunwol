@@ -385,6 +385,26 @@
             "MD5": "554b9dcace4914a50d75f30476b94b9d",
             "url": "https://cdn.modrinth.com/data/J81TRJWm/versions/Ra1AWDOa/konkrete_fabric_1.11.1_MC_26.2.jar"
           }
+        },
+        {
+          "id": "generated:yacl:3.9.12+26.2",
+          "name": "YetAnotherConfigLib 3.9.12",
+          "type": "FabricMod",
+          "artifact": {
+            "size": 1127050,
+            "MD5": "715fa765ba44f927fd00e7f90c246934",
+            "url": "https://cdn.modrinth.com/data/1eAoo2KR/versions/xfGPVxlw/yet_another_config_lib_v3-3.9.12%2B26.2-fabric.jar"
+          }
+        },
+        {
+          "id": "generated:zoomify:2.17.2+mc26.2",
+          "name": "Zoomify 2.17.2",
+          "type": "FabricMod",
+          "artifact": {
+            "size": 580148,
+            "MD5": "ac1b61d9579aa6a3a29ffa74427e50f4",
+            "url": "https://cdn.modrinth.com/data/w7ThoJFB/versions/2G1MPaaj/zoomify-2.17.2%2Bmc26.2-universal.jar"
+          }
         }
       ]
     }
