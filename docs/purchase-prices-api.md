@@ -193,6 +193,8 @@ prices = [ "희귀" ]만 반환
 GET /v1/purchase-prices?priority=1
 ```
 
+> `priority=true`인 품목은 각 직업의 `items` 배열에서 항상 먼저 반환됩니다.
+
 이 필드는 **읽기 전용**이며, 변경은 대시보드에서만 가능합니다.
 
 ---
