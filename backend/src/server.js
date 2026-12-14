@@ -1993,6 +1993,11 @@ async function getSalePrices() {
     return salePriceLoading
 }
 
+async function refreshSalePrices() {
+    salePriceCache = { ...salePriceCache, at: 0 }
+    return getSalePrices()
+}
+
 function playerJobName(value) {
     const raw = String(value || '').trim()
     return JOB_NAMES[raw] || raw
@@ -2079,6 +2084,36 @@ async function apiCalcPrices(ctx) {
         }
     } catch (_) { /* sale data is optional for debug endpoint */ }
     return { status: 200, payload: { ok: true, materials, products, pricesUpdatedAt } }
+}
+
+async function apiCalcRefresh(ctx) {
+    const target = String((ctx.body && ctx.body.target) || '').trim()
+    if (target === 'products') {
+        try {
+            const sale = await refreshSalePrices()
+            return {
+                status: 200,
+                payload: {
+                    ok: true,
+                    target,
+                    updatedAt: sale.data && sale.data.updatedAt ? sale.data.updatedAt : null,
+                    fetchedAt: sale.fetchedAt
+                }
+            }
+        } catch (err) {
+            return { status: 502, payload: { ok: false, error: err.message || '시세 갱신 실패' } }
+        }
+    }
+    if (target === 'purchase') {
+        const data = loadPurchasePrices(ctx.db)
+        let updatedAt = data.generatedAt || null
+        try {
+            const row = ctx.db.prepare('SELECT MAX(updated_at) AS updated_at FROM purchase_price_overrides').get()
+            if (row && row.updated_at && (!updatedAt || row.updated_at > updatedAt)) updatedAt = row.updated_at
+        } catch (_) { /* ignore */ }
+        return { status: 200, payload: { ok: true, target, updatedAt } }
+    }
+    return { status: 400, payload: { ok: false, error: 'target은 products 또는 purchase여야 합니다.' } }
 }
 
 // -----------------------------------------------------------------------------
@@ -2495,6 +2530,7 @@ const routes = [
     ['POST', /^\/api\/v1\/calc\/rank$/, apiCalcRank, false],
     ['GET', /^\/api\/v1\/health$/, apiCalcHealth, false],
     ['GET', /^\/api\/v1\/prices$/, apiCalcPrices, false],
+    ['POST', /^\/api\/v1\/prices\/refresh$/, apiCalcRefresh, false],
     ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
     ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],
