@@ -679,14 +679,18 @@ function publishPurchasePrices(body, actor, ip) {
             if (prices.length === 0) continue
             const description = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
                 (item.note ? `\n*${item.note}*` : '')
-            embeds.push({
-                title: String(item.name || '-').slice(0, 256),
+            const embed = {
+                title: (item.priority ? `⭐ ${item.name}` : String(item.name || '-')).slice(0, 256),
                 description,
                 color: PURCHASE_COLORS[job.id] || 0x5865f2,
                 thumbnail: item.image
                     ? { url: `${PUBLIC_IMAGE_BASE}/${item.image}` }
                     : undefined
-            })
+            }
+            if (item.priority) {
+                embed.fields = [{ name: '우선 취급', value: '⭐ 우선 매입 품목', inline: false }]
+            }
+            embeds.push(embed)
         }
         const content = JSON.stringify({ header: `**${job.name} 매입가**`, embeds })
         const info = db.prepare(`INSERT INTO purchase_price_posts
