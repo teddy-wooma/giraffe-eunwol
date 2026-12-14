@@ -12,7 +12,7 @@ const path = require('node:path')
 
 const ROOT = path.join(__dirname, '..', '..')
 const PURCHASE_FILE = path.join(ROOT, 'dashboard', 'purchase-prices.json')
-const CATALOG_FILE = path.join(ROOT, 'backend', 'data', 'calc-catalog.json')
+const CATALOG_FILE = path.join(ROOT, 'backend', 'calc-catalog.json')
 const GRADE_NAMES = ['일반', '고급', '희귀']
 const TIER_OUTPUT = { cook: [0, 1, 3, 4, 6], alchemy: [0, 1, 3, 4, 6] }
 const JOB_NAMES = { farmer: '농부', fisher: '어부', miner: '광부', carpenter: '목수', cook: '요리사', alchemist: '연금술사' }

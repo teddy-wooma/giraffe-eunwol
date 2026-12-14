@@ -1,0 +1,1416 @@
+{
+  "source": "https://giraffemc.com/wiki/life/proficiency/cook",
+  "alchemySource": "https://giraffemc.com/wiki/life/proficiency/alchemist/elixir",
+  "recipes": [
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "감자 수프",
+      "skill": 1,
+      "timeSeconds": 30,
+      "ingredients": [
+        {
+          "name": "감자",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "당근",
+          "qty": 4,
+          "kind": "vanilla"
+        }
+      ],
+      "season": "-",
+      "seasonal": "-"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "호박죽",
+      "skill": 1,
+      "timeSeconds": 30,
+      "ingredients": [
+        {
+          "name": "호박",
+          "qty": 2,
+          "kind": "vanilla"
+        },
+        {
+          "name": "밀",
+          "qty": 4,
+          "kind": "vanilla"
+        },
+        {
+          "name": "사탕수수",
+          "qty": 2,
+          "kind": "vanilla"
+        }
+      ],
+      "season": "-",
+      "seasonal": "-"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "송어 버터구이",
+      "skill": 1,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "송어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "양파",
+          "qty": 1,
+          "kind": "crop"
+        },
+        {
+          "name": "상추",
+          "qty": 1,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄",
+      "seasonal": "상추"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "무조림",
+      "skill": 1,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "고등어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "당근",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "무",
+          "qty": 1,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 1,
+          "kind": "crop"
+        }
+      ],
+      "season": "겨울",
+      "seasonal": "양파"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "우렁 쌈밥",
+      "skill": 1,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "우렁이",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "밀",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "상추",
+          "qty": 1,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 1,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄",
+      "seasonal": "상추"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "옥수수전",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "강꼬치고기",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "피라니아",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "밀",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "상추",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "여름",
+      "seasonal": "옥수수"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "피라니아 튀김",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "피라니아",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "해마",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "무",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "가을",
+      "seasonal": "무"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "비트 샐러드",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "깃대돔",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "강꼬치고기",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "비트",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "상추",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "여름",
+      "seasonal": "옥수수"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "해마 맑은국",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "해마",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "깃대돔",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "당근",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "무",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "겨울",
+      "seasonal": "양파"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "애호박볶음",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "오징어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "거북복",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "당근",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "애호박",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "여름 · 가을",
+      "seasonal": "애호박 · 옥수수"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "오이냉국",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "날치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "개복치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "사탕수수",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "오이",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "상추",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 여름",
+      "seasonal": "오이 · 상추"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "양배추찜",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "거북복",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "날치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "양배추",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "무",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "가을 · 겨울",
+      "seasonal": "양배추 · 무"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "레몬구이",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "개복치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "오징어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "레몬",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 겨울",
+      "seasonal": "레몬 · 양파"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "호박전",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "배스",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "연어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "호박",
+          "qty": 4,
+          "kind": "vanilla"
+        },
+        {
+          "name": "애호박",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "여름 · 가을",
+      "seasonal": "애호박 · 옥수수"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "오이 샐러드",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "연어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "비단잉어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "비트",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "오이",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄",
+      "seasonal": "오이"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "양배추전골",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "비단잉어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "쏠배감펭",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "당근",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "양배추",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "겨울",
+      "seasonal": "양파"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "레몬 세비체",
+      "skill": 10,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "쏠배감펭",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "배스",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "달콤한 열매",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "레몬",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "상추",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄",
+      "seasonal": "상추"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "레몬에이드",
+      "skill": 10,
+      "timeSeconds": 30,
+      "ingredients": [
+        {
+          "name": "사탕수수",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "레몬",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 겨울",
+      "seasonal": "레몬"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "쑤기미 매운탕",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "쑤기미",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "왕게",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "고추",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "무",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "가을",
+      "seasonal": "무"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "토마토 파스타",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "왕게",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "철갑상어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "밀",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "토마토",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄",
+      "seasonal": "토마토"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "고구마 조림",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "해삼",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "쑤기미",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "당근",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "고구마",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양배추",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "가을 · 겨울",
+      "seasonal": "고구마 · 양배추"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "키위 소스 구이",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "철갑상어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "해삼",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "달콤한 열매",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "키위",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "레몬",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 겨울",
+      "seasonal": "키위 · 레몬"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "청새치 스테이크",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "청새치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "실러캔스",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "감자",
+          "qty": 16,
+          "kind": "vanilla"
+        },
+        {
+          "name": "토마토",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "오이",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 여름",
+      "seasonal": "토마토 · 오이"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "고추튀김",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "복어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "청새치",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "밀",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "고추",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "옥수수",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "여름 · 가을",
+      "seasonal": "고추 · 옥수수"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "키위 카르파초",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "실러캔스",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "바다거북",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "비트",
+          "qty": 8,
+          "kind": "vanilla"
+        },
+        {
+          "name": "키위",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "양파",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "봄 · 겨울",
+      "seasonal": "키위 · 양파"
+    },
+    {
+      "job": "요리사",
+      "type": "cook",
+      "product": "바다거북 수프",
+      "skill": 20,
+      "timeSeconds": 86,
+      "ingredients": [
+        {
+          "name": "바다거북",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "복어",
+          "qty": 1,
+          "kind": "fish"
+        },
+        {
+          "name": "호박",
+          "qty": 4,
+          "kind": "vanilla"
+        },
+        {
+          "name": "고구마",
+          "qty": 4,
+          "kind": "crop"
+        },
+        {
+          "name": "고추",
+          "qty": 4,
+          "kind": "crop"
+        }
+      ],
+      "season": "가을",
+      "seasonal": "고구마"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "이슬의 비약",
+      "skill": 0,
+      "timeSeconds": 71,
+      "ingredientsRaw": "수박 조각 12",
+      "ingredients": [
+        {
+          "name": "수박 조각",
+          "qty": 12,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "마나 회복"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "산들바람의 비약",
+      "skill": 0,
+      "timeSeconds": 71,
+      "ingredientsRaw": "설탕 12",
+      "ingredients": [
+        {
+          "name": "설탕",
+          "qty": 12,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "마나 회복 속도"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "활력의 비약",
+      "skill": 1,
+      "timeSeconds": 140,
+      "ingredientsRaw": "참나무 심재(등급무관) 1 · 다이아몬드(순수한 3 · 연금된 9 · 강화된 18) ·   꿀이 든 병 1",
+      "ingredients": [
+        {
+          "name": "참나무 심재",
+          "kind": "heartwood",
+          "options": [
+            {
+              "grade": null,
+              "qty": 1
+            }
+          ]
+        },
+        {
+          "name": "다이아몬드",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 3
+            },
+            {
+              "grade": "연금된",
+              "qty": 9
+            },
+            {
+              "grade": "강화된",
+              "qty": 18
+            }
+          ]
+        },
+        {
+          "name": "꿀이 든 병",
+          "qty": 1,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "마나 회복"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "풍요의 비약",
+      "skill": 1,
+      "timeSeconds": 140,
+      "ingredientsRaw": "자작나무 심재 1 · 구리(순수한 4 · 연금된 12 · 강화된 24) ·   수박 조각 8",
+      "ingredients": [
+        {
+          "name": "자작나무 심재",
+          "qty": 1,
+          "kind": "heartwood"
+        },
+        {
+          "name": "구리",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 4
+            },
+            {
+              "grade": "연금된",
+              "qty": 12
+            },
+            {
+              "grade": "강화된",
+              "qty": 24
+            }
+          ]
+        },
+        {
+          "name": "수박 조각",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "가이아의 축복 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "물결의 비약",
+      "skill": 1,
+      "timeSeconds": 140,
+      "ingredientsRaw": "가문비나무 심재 1 · 청금석(순수한 2 · 연금된 6 · 강화된 12) ·   말린 켈프 8",
+      "ingredients": [
+        {
+          "name": "가문비나무 심재",
+          "qty": 1,
+          "kind": "heartwood"
+        },
+        {
+          "name": "청금석",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 2
+            },
+            {
+              "grade": "연금된",
+              "qty": 6
+            },
+            {
+              "grade": "강화된",
+              "qty": 12
+            }
+          ]
+        },
+        {
+          "name": "말린 켈프",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "기척 · 입질 단축"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "숲의 비약",
+      "skill": 1,
+      "timeSeconds": 140,
+      "ingredientsRaw": "참나무 심재 1 · 레드스톤(순수한 2 · 연금된 6 · 강화된 12) ·   뼛가루 8",
+      "ingredients": [
+        {
+          "name": "참나무 심재",
+          "qty": 1,
+          "kind": "heartwood"
+        },
+        {
+          "name": "레드스톤",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 2
+            },
+            {
+              "grade": "연금된",
+              "qty": 6
+            },
+            {
+              "grade": "강화된",
+              "qty": 12
+            }
+          ]
+        },
+        {
+          "name": "뼛가루",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "고다마의 축복 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "화덕의 비약",
+      "skill": 1,
+      "timeSeconds": 140,
+      "ingredientsRaw": "자작나무 심재 1 · 석탄(순수한 2 · 연금된 6 · 강화된 12) ·   설탕 8",
+      "ingredients": [
+        {
+          "name": "자작나무 심재",
+          "qty": 1,
+          "kind": "heartwood"
+        },
+        {
+          "name": "석탄",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 2
+            },
+            {
+              "grade": "연금된",
+              "qty": 6
+            },
+            {
+              "grade": "강화된",
+              "qty": 12
+            }
+          ]
+        },
+        {
+          "name": "설탕",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "요리 시간 감소"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "흐름의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "정글나무 심재 5 · 다이아몬드(순수한 2 · 연금된 6) ·   발광 열매 8",
+      "ingredients": [
+        {
+          "name": "정글나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "다이아몬드",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 2
+            },
+            {
+              "grade": "연금된",
+              "qty": 6
+            }
+          ]
+        },
+        {
+          "name": "발광 열매",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "마나 회복 속도"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "파도의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "정글나무 심재 5 · 청금석(순수한 1 · 연금된 3) ·   말린 켈프 16",
+      "ingredients": [
+        {
+          "name": "정글나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "청금석",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 1
+            },
+            {
+              "grade": "연금된",
+              "qty": 3
+            }
+          ]
+        },
+        {
+          "name": "말린 켈프",
+          "qty": 16,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "트리톤의 축복 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "나이테의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "짙은 참나무 심재 5 · 구리(순수한 3 · 연금된 9) ·   뼛가루 6",
+      "ingredients": [
+        {
+          "name": "짙은 참나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "구리",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 3
+            },
+            {
+              "grade": "연금된",
+              "qty": 9
+            }
+          ]
+        },
+        {
+          "name": "뼛가루",
+          "qty": 6,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "희귀 심재 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "볼칸의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "짙은 참나무 심재 5 ·   순수한 레드스톤 2 ·   발광 열매 4",
+      "ingredients": [
+        {
+          "name": "짙은 참나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "순수한 레드스톤",
+          "qty": 2,
+          "kind": "mineral"
+        },
+        {
+          "name": "발광 열매",
+          "qty": 4,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "볼칸의 축복 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "담금질의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "짙은 참나무 심재 5 · 석탄(순수한 1 · 연금된 3) ·   코코아 콩 12",
+      "ingredients": [
+        {
+          "name": "짙은 참나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "석탄",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 1
+            },
+            {
+              "grade": "연금된",
+              "qty": 3
+            }
+          ]
+        },
+        {
+          "name": "코코아 콩",
+          "qty": 12,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "순수한 광물 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "미식의 비약",
+      "skill": 10,
+      "timeSeconds": 140,
+      "ingredientsRaw": "정글나무 심재 5 · 석탄(순수한 1 · 연금된 3) ·   코코아 콩 8",
+      "ingredients": [
+        {
+          "name": "정글나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "석탄",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 1
+            },
+            {
+              "grade": "연금된",
+              "qty": 3
+            }
+          ]
+        },
+        {
+          "name": "코코아 콩",
+          "qty": 8,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "요리 재료 손실 방지"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "결실의 비약",
+      "skill": 20,
+      "timeSeconds": 140,
+      "ingredientsRaw": "벚나무 심재 5 · 구리(순수한 3 · 연금된 9) ·   뼛가루 2",
+      "ingredients": [
+        {
+          "name": "벚나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "구리",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 3
+            },
+            {
+              "grade": "연금된",
+              "qty": 9
+            }
+          ]
+        },
+        {
+          "name": "뼛가루",
+          "qty": 2,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "희귀 작물 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "제련의 비약",
+      "skill": 20,
+      "timeSeconds": 140,
+      "ingredientsRaw": "벚나무 심재 5 ·   순수한 레드스톤 2 ·   발광 열매 6",
+      "ingredients": [
+        {
+          "name": "벚나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "순수한 레드스톤",
+          "qty": 2,
+          "kind": "mineral"
+        },
+        {
+          "name": "발광 열매",
+          "qty": 6,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "추가 채굴 확률"
+    },
+    {
+      "job": "연금술사",
+      "type": "alchemy",
+      "product": "토트의 비약",
+      "skill": 20,
+      "timeSeconds": 140,
+      "ingredientsRaw": "창백한 참나무 심재 5 · 석탄(순수한 1 · 연금된 3) ·   꿀이 든 병 1",
+      "ingredients": [
+        {
+          "name": "창백한 참나무 심재",
+          "qty": 5,
+          "kind": "heartwood"
+        },
+        {
+          "name": "석탄",
+          "kind": "mineral",
+          "options": [
+            {
+              "grade": "순수한",
+              "qty": 1
+            },
+            {
+              "grade": "연금된",
+              "qty": 3
+            }
+          ]
+        },
+        {
+          "name": "꿀이 든 병",
+          "qty": 1,
+          "kind": "vanilla"
+        }
+      ],
+      "effect": "희귀 비약 확률"
+    }
+  ]
+}
