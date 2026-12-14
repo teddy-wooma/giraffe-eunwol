@@ -9,6 +9,7 @@ const jwt = require('./jwt')
 const { verifyMinecraftToken } = require('./mojang')
 const { createDashboard } = require('./dashboard')
 const { computeInactivity } = require('./inactivity')
+const { calcRank, catalogCount, loadPurchasePrices, indexSales, normalize, amountOf, JOB_NAMES } = require('./calculation')
 const {
     nowIso,
     todayCompact,
@@ -1961,6 +1962,126 @@ async function modEvents(ctx) {
 }
 
 // -----------------------------------------------------------------------------
+// 계산모드 API
+// -----------------------------------------------------------------------------
+
+let salePriceCache = { data: null, fetchedAt: null, at: 0 }
+let salePriceLoading = null
+
+async function getSalePrices() {
+    if (salePriceCache.data != null && Date.now() - salePriceCache.at < 300000) {
+        return salePriceCache
+    }
+    if (salePriceLoading != null) return salePriceLoading
+    salePriceLoading = (async () => {
+        try {
+            const res = await fetch('https://giraffemc.com/prices.json', {
+                headers: { Accept: 'application/json', 'User-Agent': 'eunwol-calc-backend/1.0' },
+                signal: AbortSignal.timeout(10000)
+            })
+            if (!res.ok) throw new Error('sale prices HTTP ' + res.status)
+            const data = await res.json()
+            salePriceCache = { data, fetchedAt: new Date().toISOString(), at: Date.now() }
+            return salePriceCache
+        } catch (err) {
+            if (salePriceCache.data != null) return salePriceCache
+            throw err
+        } finally {
+            salePriceLoading = null
+        }
+    })()
+    return salePriceLoading
+}
+
+function playerJobName(value) {
+    const raw = String(value || '').trim()
+    return JOB_NAMES[raw] || raw
+}
+
+async function apiPlayerProfile(ctx) {
+    const { db, url } = ctx
+    const uuid = String(url.searchParams.get('uuid') || '').trim()
+    if (!uuid) return { status: 400, payload: { ok: false, error: 'uuid가 필요합니다.' } }
+
+    let row = null
+    try {
+        row = db.prepare('SELECT job_name, job_level, updated_at FROM player_job_levels WHERE uuid = ?').get(uuid)
+    } catch (_) { /* table may not exist */ }
+    if (row == null) {
+        try {
+            row = db.prepare('SELECT job AS job_name, level AS job_level, observed_at AS updated_at FROM skill_events WHERE uuid = ? ORDER BY observed_at DESC LIMIT 1').get(uuid)
+        } catch (_) { /* ignore */ }
+    }
+    if (row == null) return { status: 404, payload: { ok: false, error: '플레이어를 찾을 수 없습니다.' } }
+
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            job: playerJobName(row.job_name),
+            masteryLevel: Math.max(0, Math.min(60, Math.floor(Number(row.job_level) || 0))),
+            tier: 0,
+            updatedAt: row.updated_at || null
+        }
+    }
+}
+
+async function apiCalcRank(ctx) {
+    const body = ctx.body || {}
+    try {
+        const sale = await getSalePrices()
+        const result = calcRank(body, {
+            db: ctx.db,
+            saleData: sale.data,
+            fetchedAt: sale.fetchedAt
+        })
+        return { status: 200, payload: { ok: true, ...result } }
+    } catch (err) {
+        const status = err.status || 500
+        return { status, payload: { ok: false, error: err.message || '계산 오류' } }
+    }
+}
+
+async function apiCalcHealth() {
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            status: 'up',
+            backend: 'eunwol',
+            uptime: Math.round(process.uptime()),
+            catalog: catalogCount()
+        }
+    }
+}
+
+async function apiCalcPrices(ctx) {
+    const purchaseData = loadPurchasePrices(ctx.db)
+    const materials = {}
+    for (const job of purchaseData.jobs || []) {
+        for (const item of job.items || []) {
+            const grades = {}
+            for (const price of item.prices || []) {
+                const amount = amountOf(price.value)
+                if (amount != null && price.label !== '등급 없음') grades[price.label] = amount
+            }
+            materials[item.name] = { jobId: job.id, job: job.name, image: item.image || null, grades }
+        }
+    }
+    let products = {}
+    let pricesUpdatedAt = null
+    try {
+        const sale = await getSalePrices()
+        pricesUpdatedAt = sale.data.updatedAt || null
+        const saleIndex = indexSales(sale.data)
+        for (const [key, list] of saleIndex) {
+            products[key] = Object.fromEntries(list.map((item) => [item.grade, item.price]))
+        }
+    } catch (_) { /* sale data is optional for debug endpoint */ }
+    return { status: 200, payload: { ok: true, materials, products, pricesUpdatedAt } }
+}
+
+// -----------------------------------------------------------------------------
 // 공개 매입가 API (모드 조회용)
 // -----------------------------------------------------------------------------
 
@@ -2370,6 +2491,10 @@ const routes = [
     ['GET', /^\/v1\/admin\/requests$/, adminRequests, true],
     ['POST', /^\/v1\/admin\/requests\/([^/]+)\/decision$/, adminDecision, true],
     ['GET', /^\/v1\/purchase-prices(?:\/([^/]+))?$/, publicPurchasePrices, false],
+    ['GET', /^\/api\/v1\/player\/profile$/, apiPlayerProfile, false],
+    ['POST', /^\/api\/v1\/calc\/rank$/, apiCalcRank, false],
+    ['GET', /^\/api\/v1\/health$/, apiCalcHealth, false],
+    ['GET', /^\/api\/v1\/prices$/, apiCalcPrices, false],
     ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
     ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],

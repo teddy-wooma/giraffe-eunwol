@@ -1,0 +1,329 @@
+openapi: 3.1.0
+info:
+  title: 은월계산모드 백엔드 API
+  version: 1.0.0
+  description: |
+    은월계산모드(2.2.x)가 사용하는 백엔드 API.
+
+    이 API는 다음을 제공합니다.
+    - 플레이어의 **직업(job), 직업 레벨(masteryLevel), 직업 차수(tier)** 조회
+    - 요리·연금 **순이익 상위 5개** 계산 (물약 미사용/사용)
+
+    재료 **구매가(매입가)** 는 아래 데이터 소스 명세에 따라 백엔드가 수집합니다.
+    완성품 판매가는 백엔드 내부 데이터이며 이 API 계약에는 포함하지 않습니다.
+
+    인증: 없음 (사설 백엔드)
+    인코딩: UTF-8 JSON
+  contact:
+    name: 민현
+servers:
+  - url: http://127.0.0.1:8765
+    description: 로컬 테스트
+  - url: https://eunwol-backend.example.com
+    description: 운영 서버 (실제 주소로 교체)
+x-data-sources:
+  purchase-prices:
+    description: 재료 구매가(매입가). 이 명세서의 `purchase-prices-api.md` 를 따릅니다.
+    url: https://eunwol.duckdns.org/v1/purchase-prices
+    spec: purchase-prices-api.md
+    pollingSeconds: 60
+    itemGrades: jobs[].items[].prices[].label
+    priceAmount: jobs[].items[].prices[].amount
+  sale-prices:
+    description: 완성품 판매가. 백엔드 내부 데이터(모드 API 계약 외).
+    url: https://giraffemc.com/prices.json
+    pollingSeconds: 300
+paths:
+  /api/v1/player/profile:
+    get:
+      summary: 플레이어 직업 정보 조회
+      description: |
+        플레이어의 직업·직업 레벨·직업 차수를 반환합니다.
+        모드는 **10초마다** 호출하며, 직업이 `요리사`/`연금술사` 가 아니면 패널을 숨깁니다.
+      operationId: getPlayerProfile
+      parameters:
+        - $ref: '#/components/parameters/uuid'
+        - $ref: '#/components/parameters/name'
+      responses:
+        '200':
+          description: 직업 정보
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+              example:
+                ok: true
+                job: 요리사
+                masteryLevel: 25
+                tier: 2
+                updatedAt: 2026-12-15T01:00:00Z
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/calc/rank:
+    post:
+      summary: 순이익 상위 5개 계산
+      description: |
+        모드가 인벤토리 화면을 열고 있을 때 **5초마다** (또는 인벤 변화 시) 호출합니다.
+        응답은 상위 5개 × 2세트(물약 미사용/사용) 입니다.
+      operationId: calcRank
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RankRequest'
+            example:
+              uuid: 03968579-23de-4c91-961a-caf98a73df5c
+              player: minhyeon00
+              job: 요리사
+              masteryLevel: 25
+              jobTier: 2
+              toolEnhanceStage: 17
+              inventory:
+                - name: 송어
+                  grade: 희귀
+                  count: 12
+      responses:
+        '200':
+          description: 계산 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RankResponse'
+              example:
+                ok: true
+                job: 요리사
+                level: 25
+                tool: 17
+                tier: 2
+                withoutPotion:
+                  items:
+                    - rank: 1
+                      product: 키위 소스 구이
+                      profit: 1468.9
+                      cost: 281.3
+                      revenue: 1750.2
+                      quantity: 7.16
+                      minutes: 0.83
+                      hourly: 106013
+                      craftable: false
+                      status: 계산 완료
+                withPotion:
+                  items: []
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/v1/health:
+    get:
+      summary: 상태 확인
+      operationId: getHealth
+      responses:
+        '200':
+          description: 정상
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                ok: true
+                status: up
+  /api/v1/prices:
+    get:
+      summary: 계산에 사용 중인 시세(참고용)
+      description: |
+        모드가 사용하지는 않습니다. 운영/디버그용 참고 엔드포인트입니다.
+      operationId: getPrices
+      responses:
+        '200':
+          description: 시세
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  materials: { type: object, additionalProperties: { type: object } }
+                  products: { type: object, additionalProperties: { type: object } }
+components:
+  parameters:
+    uuid:
+      name: uuid
+      in: query
+      required: true
+      description: 플레이어 UUID
+      schema:
+        type: string
+        format: uuid
+    name:
+      name: name
+      in: query
+      required: false
+      description: 플레이어 닉네임
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: 잘못된 요청
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            ok: false
+            error: 직업이 요리사 또는 연금술사여야 합니다.
+    NotFound:
+      description: 플레이어 정보 없음
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            ok: false
+            error: 플레이어를 찾을 수 없습니다.
+    ServerError:
+      description: 서버 오류
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            ok: false
+            error: 계산 오류
+  schemas:
+    ProfileResponse:
+      type: object
+      required: [ok, job, masteryLevel, tier]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        job:
+          type: string
+          enum: [요리사, 연금술사, 농부, 어부, 광부, 목수]
+          description: 직업
+        masteryLevel:
+          type: integer
+          minimum: 0
+          maximum: 60
+          description: 직업 레벨
+        tier:
+          type: integer
+          minimum: 0
+          maximum: 4
+          description: 직업 차수 (0이면 모드가 1+level/10 으로 추정)
+        updatedAt:
+          type: [string, 'null']
+          format: date-time
+          description: 정보 갱신 시각
+    RankRequest:
+      type: object
+      required: [job, masteryLevel]
+      properties:
+        uuid:
+          type: string
+          format: uuid
+        player:
+          type: string
+        job:
+          type: string
+          enum: [요리사, 연금술사]
+        masteryLevel:
+          type: integer
+          minimum: 0
+          maximum: 60
+        jobTier:
+          type: integer
+          minimum: 0
+          maximum: 4
+        toolEnhanceStage:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: 모드가 인벤토리 도구 lore에서 읽은 강화 수치
+        inventory:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+          description: 모드 인벤토리. craftable 표시용이며 계산에는 필요 없음
+        materialPrices:
+          type: object
+          additionalProperties: true
+          description: 테스트용 직접 시세 (실서버는 무시 권장)
+    InventoryItem:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string }
+        grade: { type: [string, 'null'] }
+        count: { type: integer, minimum: 0 }
+        description: { type: [string, 'null'] }
+        itemId: { type: [string, 'null'] }
+    RankResponse:
+      type: object
+      required: [ok, job, level, tool, tier, withoutPotion, withPotion]
+      properties:
+        ok: { type: boolean, const: true }
+        job: { type: string }
+        level: { type: integer }
+        tool: { type: integer, minimum: 0, maximum: 20 }
+        toolGrade: { type: string }
+        tier: { type: integer, minimum: 1, maximum: 4 }
+        withoutPotion:
+          $ref: '#/components/schemas/RankSet'
+        withPotion:
+          $ref: '#/components/schemas/RankSet'
+        pricesUpdatedAt:
+          type: [string, 'null']
+          description: 완성품 판매가 갱신 시각 (표시용, 선택)
+        pricesFetchedAt:
+          type: [string, 'null']
+          description: 백엔드가 판매가를 가져온 시각 (선택)
+        materialUpdatedAt:
+          type: [string, 'null']
+          description: 재료 구매가 갱신 시각 (표시용, 선택)
+    RankSet:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RankItem'
+    RankItem:
+      type: object
+      required: [product, profit]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        product: { type: string }
+        profit: { type: number, description: 순이익 }
+        cost: { type: number, description: 원가 }
+        revenue: { type: number, description: 기대 매출 }
+        quantity:
+          type: number
+          minimum: 0
+          description: 1회 기대 생산량. 개당/세트/셜커 상세표에 필요
+        minutes: { type: number }
+        hourly: { type: number }
+        craftable: { type: boolean }
+        status: { type: string }
+    HealthResponse:
+      type: object
+      required: [ok, status]
+      properties:
+        ok: { type: boolean }
+        status: { type: string, enum: [up, down] }
+        backend: { type: string }
+        uptime: { type: number }
+        catalog: { type: integer }
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, const: false }
+        error: { type: string }
