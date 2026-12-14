@@ -2188,6 +2188,7 @@ async function publicPurchasePrices(ctx) {
                 prices
             })
         }
+        items.sort((a, b) => Number(Boolean(b.priority)) - Number(Boolean(a.priority)))
         jobs.push({
             id: job.id,
             name: job.name,

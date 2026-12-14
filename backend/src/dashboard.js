@@ -23,6 +23,8 @@ const PURCHASE_COLORS = {
 const PUBLIC_IMAGE_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org'
 const PRIORITY_STAR_URL = `${PUBLIC_IMAGE_BASE}/purchase-prices/priority-star.png`
 const PRIORITY_COLOR = 0xffc857
+const PURCHASE_DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━'
+const PURCHASE_DIVIDER_LIGHT = '────────────────────────────'
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
 
@@ -587,6 +589,7 @@ function apiPurchasePrices() {
                 }
             }
         }
+        job.items.sort((a, b) => Number(Boolean(b.priority)) - Number(Boolean(a.priority)))
     }
     return data
 }
@@ -676,15 +679,19 @@ function publishPurchasePrices(body, actor, ip) {
         if (!channelId) continue
         const title = `[${date}-(${weekday}) ${job.name} 매입가]`
         const embeds = []
-        for (const item of job.items || []) {
+        const orderedItems = [...(job.items || [])].sort((a, b) =>
+            Number(Boolean(b.priority)) - Number(Boolean(a.priority))
+        )
+        for (const item of orderedItems) {
             const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
             if (prices.length === 0) continue
             const priceText = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
                 (item.note ? `\n*${item.note}*` : '')
             const priority = Boolean(item.priority)
+            const divider = priority ? PURCHASE_DIVIDER : PURCHASE_DIVIDER_LIGHT
             const description = priority
-                ? `> ⭐ **우선 취급 품목**\n\n${priceText}`
-                : priceText
+                ? `> ⭐ **우선 취급 품목**\n${divider}\n${priceText}\n${divider}`
+                : `${divider}\n${priceText}\n${divider}`
             const embed = {
                 title: (priority ? `⭐ ${item.name}` : String(item.name || '-')).slice(0, 256),
                 description,
