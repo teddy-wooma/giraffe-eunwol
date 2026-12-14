@@ -679,3 +679,31 @@ span.ok { color: var(--green); }
     .market-filters input { min-width: 100%; flex-basis: 100%; }
     .market-grid { grid-template-columns: 1fr; }
 }
+
+.purchase-item.priority {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(255, 200, 80, 0.15);
+}
+.purchase-item-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+}
+.purchase-item-title-row .purchase-item-name { flex: 1; min-width: 0; }
+.purchase-priority {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 10px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+}
+.purchase-priority input {
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.purchase-priority:hover { color: var(--text); }

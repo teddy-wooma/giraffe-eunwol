@@ -25,6 +25,12 @@ GET /v1/purchase-prices
 curl https://eunwol.duckdns.org/v1/purchase-prices
 ```
 
+우선 취급 품목만 조회:
+
+```http
+GET /v1/purchase-prices?priority=1
+```
+
 ### 응답
 
 ```json
@@ -43,6 +49,8 @@ curl https://eunwol.duckdns.org/v1/purchase-prices
           "name": "옥수수",
           "image": "https://eunwol.duckdns.org/purchase-prices/farmer/crop_corn.png",
           "note": null,
+          "priority": true,
+          "priorityUpdatedAt": "2026-12-15T04:30:00.000Z",
           "prices": [
             {
               "label": "희귀",
@@ -121,6 +129,8 @@ carpenter
 | `name` | string | 아이템 이름 |
 | `image` | string \| null | 아이콘 PNG 절대 URL |
 | `note` | string \| null | 비고. 예: `등급이 없는 품목` |
+| `priority` | boolean | 우선 취급 품목 여부 |
+| `priorityUpdatedAt` | string \| null | 우선 취급 지정 시각 |
 | `prices` | array | 실제 매입 등급/가격 |
 
 ### 가격
@@ -167,6 +177,23 @@ prices = [ "희귀" ]만 반환
 purchaseOnly = "rare"
 prices = [ "희귀" ]만 반환
 ```
+
+### 우선 취급 품목
+
+대시보드 `매입가` 탭에서 각 아이템의 체크박스로 지정합니다.
+
+```text
+체크됨 → priority = true
+해제됨 → priority = false
+```
+
+우선 취급 품목만 조회:
+
+```http
+GET /v1/purchase-prices?priority=1
+```
+
+이 필드는 **읽기 전용**이며, 변경은 대시보드에서만 가능합니다.
 
 ---
 

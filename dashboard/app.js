@@ -1059,10 +1059,16 @@ function purchaseItemHtml(job, item) {
     const image = item.image
         ? `<img src="/${esc(item.image)}" alt="" loading="lazy" onerror="this.remove()">`
         : ''
-    return `<article class="purchase-item">
+    return `<article class="purchase-item ${item.priority ? 'priority' : ''}">
         <div class="purchase-icon"><span>${esc((item.name || '?').slice(0, 1))}</span>${image}</div>
         <div class="purchase-item-body">
-            <div class="purchase-item-name">${esc(item.name || '-')}</div>
+            <div class="purchase-item-title-row">
+                <div class="purchase-item-name">${esc(item.name || '-')}</div>
+                <label class="purchase-priority" title="우선 취급 품목으로 선택">
+                    <input type="checkbox" class="purchase-priority-input" ${item.priority ? 'checked' : ''} data-priority-job="${escAttr(job.id)}" data-priority-item="${escAttr(item.name)}">
+                    <span>우선</span>
+                </label>
+            </div>
             ${item.note ? `<div class="purchase-item-note">${esc(item.note)}</div>` : ''}
             ${state.purchaseJob === 'all' ? `<div class="purchase-job-badge">${esc(job.name)}</div>` : ''}
             <div class="purchase-prices">${priceRows || '<div class="purchase-price"><span>매입가</span><strong>-</strong></div>'}</div>
@@ -1105,6 +1111,33 @@ function bindPurchaseEditors(grid) {
         })
         el.addEventListener('blur', () => savePurchasePrice(el))
     })
+    grid.querySelectorAll('.purchase-priority-input').forEach((el) => {
+        el.addEventListener('change', () => togglePurchasePriority(el))
+    })
+}
+
+async function togglePurchasePriority(el) {
+    const jobId = el.dataset.priorityJob
+    const itemName = el.dataset.priorityItem
+    const priority = el.checked
+    el.disabled = true
+    try {
+        const result = await api('/api/purchase-prices/priority', {
+            method: 'POST',
+            body: JSON.stringify({ job: jobId, item: itemName, priority })
+        })
+        if (!result.ok) throw new Error(result.error || '저장 실패')
+        const job = (state.purchaseData.jobs || []).find((entry) => entry.id === jobId)
+        const item = job && (job.items || []).find((entry) => entry.name === itemName)
+        if (item) item.priority = priority
+        el.closest('.purchase-item')?.classList.toggle('priority', priority)
+        toast(priority ? '우선 취급 품목으로 선택했습니다.' : '우선 취급에서 해제했습니다.')
+    } catch (err) {
+        el.checked = !priority
+        toast('우선 취급 저장 실패: ' + err.message)
+    } finally {
+        el.disabled = false
+    }
 }
 
 function savePurchasePrice(el) {

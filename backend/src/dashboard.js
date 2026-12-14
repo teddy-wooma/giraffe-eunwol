@@ -526,6 +526,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS purchase_price_posts (
     sent_at TEXT
 )`)
 
+db.exec(`CREATE TABLE IF NOT EXISTS purchase_priority_items (
+    job_id TEXT NOT NULL,
+    item_name TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT,
+    PRIMARY KEY (job_id, item_name)
+)`)
+
 function displayNameOverrides() {
     const map = new Map()
     for (const row of allRows('SELECT nickname_key, display_name FROM dashboard_display_names')) {
@@ -561,8 +569,13 @@ function apiPurchasePrices() {
     for (const row of allRows('SELECT job_id, item_name, price_label, price_value, updated_at FROM purchase_price_overrides')) {
         overrides.set(`${row.job_id}\u0000${row.item_name}\u0000${row.price_label}`, row)
     }
+    const priorities = new Set()
+    for (const row of allRows('SELECT job_id, item_name FROM purchase_priority_items')) {
+        priorities.add(`${row.job_id}\u0000${row.item_name}`)
+    }
     for (const job of data.jobs || []) {
         for (const item of job.items || []) {
+            item.priority = priorities.has(`${job.id}\u0000${item.name}`)
             for (const price of item.prices || []) {
                 const row = overrides.get(`${job.id}\u0000${item.name}\u0000${price.label}`)
                 if (row) {
@@ -606,6 +619,32 @@ function setPurchasePrice(body, actor, ip) {
         .run(jobId, itemName, label, value, now, actor)
     audit(actor, 'purchase_price_update', null, { job: jobId, item: itemName, label, value, ip })
     return { ok: true, value, updatedAt: now }
+}
+
+function setPurchasePriority(body, actor, ip) {
+    const jobId = String(body.job || '').trim()
+    const itemName = String(body.item || '').trim()
+    const priority = body.priority === true || body.priority === 'true' || body.priority === 1
+    if (!jobId || !itemName) return { ok: false, error: 'BAD_REQUEST' }
+
+    const data = purchaseBaseData()
+    const job = (data.jobs || []).find((entry) => entry.id === jobId)
+    const item = job && (job.items || []).find((entry) => entry.name === itemName)
+    if (!item) return { ok: false, error: 'ITEM_NOT_FOUND' }
+
+    if (priority) {
+        db.prepare(`INSERT INTO purchase_priority_items (job_id, item_name, updated_at, updated_by)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(job_id, item_name) DO UPDATE SET
+                updated_at = excluded.updated_at,
+                updated_by = excluded.updated_by`)
+            .run(jobId, itemName, new Date().toISOString(), actor)
+    } else {
+        db.prepare('DELETE FROM purchase_priority_items WHERE job_id = ? AND item_name = ?')
+            .run(jobId, itemName)
+    }
+    audit(actor, 'purchase_priority_update', null, { job: jobId, item: itemName, priority, ip })
+    return { ok: true, priority }
 }
 
 function publishPurchasePrices(body, actor, ip) {
@@ -1006,6 +1045,16 @@ function apiReports(limit = 100) {
             }
             if (p === '/api/purchase-prices' && req.method === 'GET') {
                 sendJson(res, 200, { ok: true, data: apiPurchasePrices() })
+                return true
+            }
+            if (p === '/api/purchase-prices/priority' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = setPurchasePriority(body, me.name || me.sub || 'admin', ip)
+                if (!result.ok) {
+                    sendJson(res, result.error === 'ITEM_NOT_FOUND' ? 404 : 400, { ok: false, error: result.error })
+                } else {
+                    sendJson(res, 200, { ok: true, priority: result.priority })
+                }
                 return true
             }
             if (p === '/api/purchase-prices/publish' && req.method === 'POST') {

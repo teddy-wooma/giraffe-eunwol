@@ -18,6 +18,13 @@ paths:
             type: string
             enum: [all, farmer, fisher, miner, carpenter]
             default: all
+        - name: priority
+          in: query
+          required: false
+          description: '1이면 우선 취급 품목만 반환'
+          schema:
+            type: string
+            enum: ['1', 'true', 'yes']
       responses:
         '200':
           description: 매입가 목록
@@ -42,6 +49,13 @@ paths:
           schema:
             type: string
             enum: [farmer, fisher, miner, carpenter]
+        - name: priority
+          in: query
+          required: false
+          description: '1이면 우선 취급 품목만 반환'
+          schema:
+            type: string
+            enum: ['1', 'true', 'yes']
       responses:
         '200':
           description: 매입가 목록
@@ -101,7 +115,7 @@ components:
             $ref: '#/components/schemas/Item'
     Item:
       type: object
-      required: [name, image, note, prices]
+      required: [name, image, note, priority, priorityUpdatedAt, prices]
       properties:
         name:
           type: string
@@ -110,6 +124,12 @@ components:
           format: uri
         note:
           type: [string, 'null']
+        priority:
+          type: boolean
+          description: 우선 취급 품목 여부
+        priorityUpdatedAt:
+          type: [string, 'null']
+          format: date-time
         prices:
           type: array
           items:

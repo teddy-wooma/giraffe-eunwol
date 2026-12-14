@@ -2138,11 +2138,20 @@ async function publicPurchasePrices(ctx) {
     } catch (_) {
         // 가격 수정 테이블이 아직 없으면 기본값만 반환한다.
     }
+    const priorityItems = new Map()
+    try {
+        for (const row of db.prepare('SELECT job_id, item_name, updated_at FROM purchase_priority_items').all()) {
+            priorityItems.set(`${row.job_id}\u0000${row.item_name}`, row.updated_at || null)
+        }
+    } catch (_) {
+        // 우선 취급 테이블이 아직 없으면 모두 false로 반환한다.
+    }
 
     const requested = String(params[0] || url.searchParams.get('job') || 'all').trim()
     if (requested !== 'all' && !['farmer', 'fisher', 'miner', 'carpenter'].includes(requested)) {
         throw new ApiError(400, 'BAD_JOB', 'job must be all, farmer, fisher, miner, or carpenter')
     }
+    const priorityOnly = ['1', 'true', 'yes'].includes(String(url.searchParams.get('priority') || '').toLowerCase())
 
     const imageBase = (process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org').replace(/\/+$/, '')
     let latest = data.generatedAt || null
@@ -2151,6 +2160,9 @@ async function publicPurchasePrices(ctx) {
         if (requested !== 'all' && job.id !== requested) continue
         const items = []
         for (const item of job.items || []) {
+            const itemKey = `${job.id}\u0000${item.name}`
+            const priority = priorityItems.has(itemKey)
+            if (priorityOnly && !priority) continue
             const visible = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
             if (visible.length === 0) continue
             const prices = visible.map((price) => {
@@ -2171,6 +2183,8 @@ async function publicPurchasePrices(ctx) {
                 name: item.name,
                 image: item.image ? `${imageBase}/${item.image.replace(/^\/+/, '')}` : null,
                 note: item.note || null,
+                priority,
+                priorityUpdatedAt: priorityItems.get(itemKey) || null,
                 prices
             })
         }
@@ -2184,6 +2198,9 @@ async function publicPurchasePrices(ctx) {
 
     for (const row of overrides.values()) {
         if (row.updated_at && (!latest || row.updated_at > latest)) latest = row.updated_at
+    }
+    for (const updatedAt of priorityItems.values()) {
+        if (updatedAt && (!latest || updatedAt > latest)) latest = updatedAt
     }
 
     res.setHeader('Access-Control-Allow-Origin', '*')
