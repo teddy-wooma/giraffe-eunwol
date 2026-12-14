@@ -21,6 +21,8 @@ const PURCHASE_COLORS = {
     carpenter: 0xb07a4a
 }
 const PUBLIC_IMAGE_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org'
+const PRIORITY_STAR_URL = `${PUBLIC_IMAGE_BASE}/purchase-prices/priority-star.png`
+const PRIORITY_COLOR = 0xffc857
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
 
@@ -677,18 +679,23 @@ function publishPurchasePrices(body, actor, ip) {
         for (const item of job.items || []) {
             const prices = (item.prices || []).filter((price) => job.purchaseOnly !== 'rare' || price.label === '희귀')
             if (prices.length === 0) continue
-            const description = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
+            const priceText = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
                 (item.note ? `\n*${item.note}*` : '')
+            const priority = Boolean(item.priority)
+            const description = priority
+                ? `> ⭐ **우선 취급 품목**\n\n${priceText}`
+                : priceText
             const embed = {
-                title: (item.priority ? `⭐ ${item.name}` : String(item.name || '-')).slice(0, 256),
+                title: (priority ? `⭐ ${item.name}` : String(item.name || '-')).slice(0, 256),
                 description,
-                color: PURCHASE_COLORS[job.id] || 0x5865f2,
+                color: priority ? PRIORITY_COLOR : (PURCHASE_COLORS[job.id] || 0x5865f2),
                 thumbnail: item.image
                     ? { url: `${PUBLIC_IMAGE_BASE}/${item.image}` }
                     : undefined
             }
-            if (item.priority) {
-                embed.fields = [{ name: '우선 취급', value: '⭐ 우선 매입 품목', inline: false }]
+            if (priority) {
+                embed.author = { name: '우선 취급 품목', icon_url: PRIORITY_STAR_URL }
+                embed.footer = { text: `${job.name} 상점 · 우선 매입` }
             }
             embeds.push(embed)
         }
