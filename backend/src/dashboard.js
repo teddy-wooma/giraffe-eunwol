@@ -24,7 +24,6 @@ const PUBLIC_IMAGE_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns
 const PRIORITY_STAR_URL = `${PUBLIC_IMAGE_BASE}/purchase-prices/priority-star.png`
 const PRIORITY_COLOR = 0xffc857
 const PURCHASE_DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━'
-const PURCHASE_DIVIDER_LIGHT = '────────────────────────────'
 const COOKIE_NAME = 'eunwol_dash'
 const SESSION_TTL = 12 * 60 * 60 // 12시간
 
@@ -688,10 +687,9 @@ function publishPurchasePrices(body, actor, ip) {
             const priceText = prices.map((price) => `**${price.label}** ${price.value}`).join('\n') +
                 (item.note ? `\n*${item.note}*` : '')
             const priority = Boolean(item.priority)
-            const divider = priority ? PURCHASE_DIVIDER : PURCHASE_DIVIDER_LIGHT
             const description = priority
-                ? `> ⭐ **우선 취급 품목**\n${divider}\n${priceText}\n${divider}`
-                : `${divider}\n${priceText}\n${divider}`
+                ? `${PURCHASE_DIVIDER}\n> ⭐ 우선 취급 품목\n${priceText}\n${PURCHASE_DIVIDER}`
+                : priceText
             const embed = {
                 title: (priority ? `⭐ ${item.name}` : String(item.name || '-')).slice(0, 256),
                 description,
