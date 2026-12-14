@@ -883,7 +883,8 @@
             }
           ]
         }
-      ]
+      ],
+      "purchaseOnly": "rare"
     }
   ]
 }
