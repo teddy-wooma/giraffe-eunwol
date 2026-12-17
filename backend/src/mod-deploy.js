@@ -240,6 +240,9 @@ function createModDeploy({ db, config, audit }) {
         for (const suffix of [version, version.split('+')[0]]) {
             if (suffix && full.endsWith(' ' + suffix)) return full.slice(0, -(suffix.length + 1)).trim()
         }
+        // "Litematica 0.28.8" / version "26.2-0.28.8"처럼 마지막 조각이 버전과 맞는 경우
+        const match = full.match(/^(.*\S)\s+([0-9][A-Za-z0-9._+-]*)$/)
+        if (match && version.endsWith(match[2])) return match[1].trim()
         return full
     }
 
