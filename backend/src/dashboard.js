@@ -1038,6 +1038,15 @@ function apiReports(limit = 100) {
             if (serveStatic(res, p.slice(1))) return true
         }
         if (req.method === 'GET' && (p === '/mods' || p === '/mods.html')) {
+            const current = session(req)
+            if (current == null) {
+                redirect(res, '/auth/discord')
+                return true
+            }
+            if (!isAdminSession(current) && !isDeveloperSession(current)) {
+                sendHtml(res, 403, '<!doctype html><meta charset="utf-8"><body style="background:#0f1419;color:#e6edf3;font-family:sans-serif;padding:40px"><h1>접근 권한이 없습니다</h1><p>관리자 또는 개발자 역할이 필요합니다.</p></body>')
+                return true
+            }
             if (serveStatic(res, 'mods.html')) return true
         }
         if (req.method === 'GET' && p === '/mods.js') {
