@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false, updateTarget: '' };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -88,6 +88,9 @@
             const error = item.error ? `<div class="sub-note">오류: ${escapeHtml(item.error)}</div>` : '';
             const modeLabel = item.mode === 'new' ? '신규 모드 추가' : item.mode === 'update' ? '버전 업데이트' : '';
             const mode = modeLabel ? `<div class="sub-note">${escapeHtml(modeLabel)}</div>` : '';
+            const jarId = item.jarModId && item.jarModId !== item.modId
+                ? `<div class="sub-note">JAR mod id: ${escapeHtml(item.jarModId)}</div>`
+                : '';
             const description = item.description ? `<div class="sub-note">${escapeHtml(item.description)}</div>` : '';
             const target = item.targetFilename
                 ? `<div class="sub-note">${escapeHtml(action)} · ${escapeHtml(item.targetFilename)}</div>`
@@ -99,7 +102,7 @@
                 <td>${current}</td>
                 <td>${escapeHtml(item.submittedBy && item.submittedBy.name ? item.submittedBy.name : '-')}<div class="sub-note">${escapeHtml(formatTime(item.submittedAt))}</div></td>
                 <td>${escapeHtml(formatTime(item.submittedAt))}</td>
-                <td>${status}${mode}${description}${note}${error}${target}</td>
+                <td>${status}${mode}${jarId}${description}${note}${error}${target}</td>
                 <td>${actions}</td>
             </tr>`;
         }).join('');
@@ -204,6 +207,7 @@
                 loadVersions(button.dataset.historyModule);
             });
         });
+        renderUpdateTargets();
     }
 
     async function loadInstalled() {
@@ -462,6 +466,7 @@
         const mode = selectedUploadMode();
         const description = $('uploadDescription').value.trim();
         const label = $('uploadDescriptionLabel');
+        $('updateTargetBox').style.display = mode === 'update' ? 'block' : 'none';
         if (mode === 'new') {
             label.textContent = '신규 모드 추가 · 정확한 기능을 입력해 주세요.';
             $('uploadDescription').placeholder = '신규 모드의 정확한 기능을 작성해 주세요.';
@@ -472,7 +477,39 @@
             label.textContent = '신규 모드 추가 또는 버전 업데이트를 선택해 주세요.';
             $('uploadDescription').placeholder = '신규 모드 추가를 선택한 경우 정확한 기능을 작성해 주세요.';
         }
-        $('uploadBtn').disabled = !file || !mode || !description || state.uploading;
+        $('uploadBtn').disabled = !file || !mode || !description ||
+            (mode === 'update' && !state.updateTarget) || state.uploading;
+    }
+
+    function renderUpdateTargets() {
+        const targets = state.installed.filter((item) => !item.secure);
+        const search = String($('updateTargetSearch').value || '').trim().toLowerCase();
+        if (!targets.some((item) => item.modId === state.updateTarget)) state.updateTarget = '';
+        const filtered = targets.filter((item) => {
+            if (!search) return true;
+            return `${item.name} ${item.modId} ${item.version || ''}`.toLowerCase().includes(search);
+        });
+        const list = $('updateTargetList');
+        if (filtered.length === 0) {
+            list.innerHTML = '<span class="muted">검색 결과가 없습니다.</span>';
+        } else {
+            list.innerHTML = filtered.map((item) => `<label class="target-option${item.modId === state.updateTarget ? ' selected' : ''}">
+                <input type="radio" name="updateTarget" value="${escapeHtml(item.modId)}" ${item.modId === state.updateTarget ? 'checked' : ''}>
+                <span><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.version || '-')}</span><small>${escapeHtml(item.modId)}</small></span>
+            </label>`).join('');
+            list.querySelectorAll('input[name="updateTarget"]').forEach((radio) => {
+                radio.addEventListener('change', () => {
+                    state.updateTarget = radio.value;
+                    renderUpdateTargets();
+                    updateUploadState();
+                });
+            });
+        }
+        const selected = targets.find((item) => item.modId === state.updateTarget);
+        $('updateTargetSelected').textContent = selected
+            ? `선택됨: ${selected.name} (${selected.version || '-'}) · ${selected.modId}`
+            : '선택한 모드 없음';
+        updateUploadState();
     }
 
     async function upload() {
@@ -487,6 +524,10 @@
         }
         if (!description) {
             window.alert(mode === 'new' ? '신규 모드의 정확한 기능을 입력해 주세요.' : '수정된 내용을 입력해 주세요.');
+            return;
+        }
+        if (mode === 'update' && !state.updateTarget) {
+            window.alert('업데이트할 기존 모드를 선택해 주세요.');
             return;
         }
         if (!file.name.toLowerCase().endsWith('.jar')) {
@@ -505,15 +546,17 @@
             const contentBase64 = await readFileBase64(file);
             const data = await api('/api/mod-deploy/submissions', {
                 method: 'POST',
-                body: JSON.stringify({ filename: file.name, contentBase64, mode, description })
+                body: JSON.stringify({ filename: file.name, contentBase64, mode, description, targetModId: mode === 'update' ? state.updateTarget : null })
             });
             $('uploadStatus').textContent = '승인 요청을 보냈습니다: ' + (data.submission && data.submission.name ? data.submission.name : file.name);
             input.value = '';
             $('fileName').textContent = '선택한 파일 없음';
             $('uploadDescription').value = '';
             document.querySelectorAll('input[name="uploadMode"]').forEach((radio) => { radio.checked = false; });
+            state.updateTarget = '';
             state.uploading = false;
             updateUploadState();
+            renderUpdateTargets();
             await loadAll();
         } catch (err) {
             $('uploadStatus').textContent = '업로드 실패: ' + err.message;
@@ -552,8 +595,13 @@
     });
     $('uploadDescription').addEventListener('input', updateUploadState);
     document.querySelectorAll('input[name="uploadMode"]').forEach((radio) => {
-        radio.addEventListener('change', updateUploadState);
+        radio.addEventListener('change', () => {
+            if (radio.value === 'new') state.updateTarget = '';
+            updateUploadState();
+            renderUpdateTargets();
+        });
     });
+    $('updateTargetSearch').addEventListener('input', renderUpdateTargets);
     $('uploadBtn').addEventListener('click', upload);
     $('refreshBtn').addEventListener('click', loadAll);
     $('historyClose').addEventListener('click', () => {

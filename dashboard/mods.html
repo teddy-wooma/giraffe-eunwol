@@ -20,6 +20,19 @@
         .upload-desc { width: 100%; min-height: 74px; margin-top: 10px; padding: 10px 12px; box-sizing: border-box; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
         .upload-desc:focus { outline: none; border-color: var(--accent); }
         .upload-desc-label { margin-top: 8px; font-size: 12px; color: var(--muted); }
+        .update-target { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
+        .update-target-title { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+        .update-target-search { width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px 10px; font: inherit; font-size: 13px; }
+        .update-target-search:focus { outline: none; border-color: var(--accent); }
+        .update-target-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; max-height: 230px; overflow: auto; }
+        .target-option { display: flex; align-items: flex-start; gap: 8px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: var(--panel); font-size: 12px; }
+        .target-option:hover { border-color: var(--accent); }
+        .target-option.selected { border-color: var(--accent); background: rgba(122, 162, 247, .12); }
+        .target-option input { margin-top: 2px; }
+        .target-option strong { display: block; font-size: 13px; }
+        .target-option small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; word-break: break-all; }
+        .update-target-selected { margin-top: 8px; font-size: 12px; color: var(--muted); }
+        @media (max-width: 700px) { .update-target-list { grid-template-columns: 1fr; } }
         .state { font-size: 12px; font-weight: 700; }
         .state.pending { color: var(--amber); }
         .state.approved { color: var(--green); }
@@ -77,6 +90,12 @@
             <div class="upload-mode">
                 <label><input type="radio" name="uploadMode" value="new"> 신규 모드 추가</label>
                 <label><input type="radio" name="uploadMode" value="update"> 버전 업데이트</label>
+            </div>
+            <div id="updateTargetBox" class="update-target" style="display:none">
+                <div class="update-target-title">업데이트할 기존 모드 선택 <span style="color:var(--red)">*</span></div>
+                <input id="updateTargetSearch" class="update-target-search" type="search" placeholder="모드 이름 또는 mod id로 검색">
+                <div id="updateTargetList" class="update-target-list"></div>
+                <div id="updateTargetSelected" class="update-target-selected">선택한 모드 없음</div>
             </div>
             <textarea id="uploadDescription" class="upload-desc" maxlength="2000" placeholder="신규 모드 추가를 선택한 경우 정확한 기능을 작성해 주세요."></textarea>
             <div class="upload-desc-label" id="uploadDescriptionLabel">신규 모드 추가 · 정확한 기능을 입력해 주세요.</div>
