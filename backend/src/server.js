@@ -10,6 +10,7 @@ const { verifyMinecraftToken } = require('./mojang')
 const { createDashboard } = require('./dashboard')
 const { computeInactivity } = require('./inactivity')
 const { calcRank, catalogCount, loadPurchasePrices, indexSales, normalize, amountOf, JOB_NAMES } = require('./calculation')
+const tradeMissions = require('./trade-missions')
 const {
     nowIso,
     todayCompact,
@@ -38,6 +39,7 @@ function loadConfig(env = process.env) {
         dbPath: env.DB_PATH || './data/eunwol.sqlite',
         jwtSecret: env.JWT_SECRET || 'dev-secret-change-me',
         adminApiKey: env.ADMIN_API_KEY || 'dev-admin-key',
+        adminApiToken: env.ADMIN_API_TOKEN || '',
     whispersKey: env.WHISPERS_KEY || '',
     whispersDir: env.WHISPERS_DIR || '/var/lib/eunwol/whispers',
         minLauncherVersion: env.MIN_LAUNCHER_VERSION || '0.0.0',
@@ -122,9 +124,12 @@ function verifyOrThrow(token, secret, type) {
 
 function requireAdmin(req, config) {
     const token = getBearer(req)
-    const expected = Buffer.from(String(config.adminApiKey))
+    const expectedTokens = [config.adminApiKey, config.adminApiToken].filter(Boolean).map((value) => Buffer.from(String(value)))
     const actual = Buffer.from(String(token || ''))
-    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    const valid = expectedTokens.some((expected) =>
+        actual.length === expected.length && crypto.timingSafeEqual(actual, expected)
+    )
+    if (!valid) {
         throw new ApiError(401, 'INVALID_TOKEN', '관리자 키가 올바르지 않습니다.')
     }
 }
@@ -2549,6 +2554,16 @@ const routes = [
     ['GET', /^\/api\/v1\/health$/, apiCalcHealth, false],
     ['GET', /^\/api\/v1\/prices$/, apiCalcPrices, false],
     ['POST', /^\/api\/v1\/prices\/refresh$/, apiCalcRefresh, false],
+    ['GET', /^\/api\/v1\/trade\/missions$/, tradeMissions.list, false],
+    ['POST', /^\/api\/v1\/trade\/missions$/, tradeMissions.create, false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/accept$/, tradeMissions.accept, false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/cancel$/, tradeMissions.cancel, false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/complete$/, tradeMissions.complete, false],
+    ['GET', /^\/api\/v1\/admin\/trade\/missions$/, tradeMissions.adminList, true],
+    ['GET', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminGet, true],
+    ['POST', /^\/api\/v1\/admin\/trade\/missions$/, tradeMissions.adminCreate, true],
+    ['PATCH', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminUpdate, true],
+    ['DELETE', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminDelete, true],
     ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
     ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],
