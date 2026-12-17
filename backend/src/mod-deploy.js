@@ -12,8 +12,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const AdmZip = require('adm-zip')
-const semver = require('semver')
+const zlib = require('node:zlib')
 
 const PUBLIC_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org'
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -58,27 +57,97 @@ function safePart(value) {
     return result || 'mod'
 }
 
+function parseVersion(value) {
+    const raw = String(value || '').trim().replace(/^v/i, '')
+    const withoutBuild = raw.split('+')[0]
+    const dash = withoutBuild.indexOf('-')
+    const core = dash >= 0 ? withoutBuild.slice(0, dash) : withoutBuild
+    const pre = dash >= 0 ? withoutBuild.slice(dash + 1) : ''
+    return {
+        nums: core.split(/[._]/).map((part) => {
+            const n = Number.parseInt(part, 10)
+            return Number.isFinite(n) ? n : 0
+        }),
+        pre
+    }
+}
+
 function compareVersions(a, b) {
-    const av = semver.valid(String(a || '')) || (semver.coerce(String(a || '')) || {}).version
-    const bv = semver.valid(String(b || '')) || (semver.coerce(String(b || '')) || {}).version
-    if (av && bv) return semver.compare(av, bv)
-    return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true })
+    const av = parseVersion(a)
+    const bv = parseVersion(b)
+    const length = Math.max(av.nums.length, bv.nums.length)
+    for (let i = 0; i < length; i += 1) {
+        const x = av.nums[i] || 0
+        const y = bv.nums[i] || 0
+        if (x !== y) return x < y ? -1 : 1
+    }
+    if (av.pre === bv.pre) return 0
+    if (!av.pre) return 1
+    if (!bv.pre) return -1
+    const ap = av.pre.split('.')
+    const bp = bv.pre.split('.')
+    const count = Math.max(ap.length, bp.length)
+    for (let i = 0; i < count; i += 1) {
+        const x = ap[i]
+        const y = bp[i]
+        if (x === y) continue
+        if (x == null) return -1
+        if (y == null) return 1
+        const xn = /^\d+$/.test(x)
+        const yn = /^\d+$/.test(y)
+        if (xn && yn) return Number(x) < Number(y) ? -1 : 1
+        if (xn !== yn) return xn ? -1 : 1
+        return x < y ? -1 : 1
+    }
+    return 0
+}
+
+function readZipEntry(buffer, wantedName) {
+    let eocd = -1
+    const min = Math.max(0, buffer.length - 22 - 65535)
+    for (let i = buffer.length - 22; i >= min; i -= 1) {
+        if (buffer.readUInt32LE(i) === 0x06054b50) {
+            eocd = i
+            break
+        }
+    }
+    if (eocd < 0) throw new Error('JAR 파일을 읽을 수 없습니다.')
+    const entries = buffer.readUInt16LE(eocd + 10)
+    const cdOffset = buffer.readUInt32LE(eocd + 16)
+    let cursor = cdOffset
+    for (let i = 0; i < entries; i += 1) {
+        if (cursor + 46 > buffer.length || buffer.readUInt32LE(cursor) !== 0x02014b50) break
+        const method = buffer.readUInt16LE(cursor + 10)
+        const compressedSize = buffer.readUInt32LE(cursor + 20)
+        const nameLength = buffer.readUInt16LE(cursor + 28)
+        const extraLength = buffer.readUInt16LE(cursor + 30)
+        const commentLength = buffer.readUInt16LE(cursor + 32)
+        const localOffset = buffer.readUInt32LE(cursor + 42)
+        const name = buffer.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8')
+        if (name === wantedName) {
+            if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== 0x04034b50) {
+                throw new Error('JAR 파일의 로컬 헤더가 올바르지 않습니다.')
+            }
+            const localNameLength = buffer.readUInt16LE(localOffset + 26)
+            const localExtraLength = buffer.readUInt16LE(localOffset + 28)
+            const dataStart = localOffset + 30 + localNameLength + localExtraLength
+            const data = buffer.subarray(dataStart, dataStart + compressedSize)
+            if (method === 0) return data
+            if (method === 8) return zlib.inflateRawSync(data)
+            throw new Error('지원하지 않는 JAR 압축 방식입니다.')
+        }
+        cursor += 46 + nameLength + extraLength + commentLength
+    }
+    throw new Error(`JAR에서 ${wantedName}을 찾을 수 없습니다.`)
 }
 
 function readFabricMeta(buffer) {
-    let zip
-    try {
-        zip = new AdmZip(buffer)
-    } catch (_) {
-        throw new Error('JAR 파일을 읽을 수 없습니다.')
-    }
-    const entry = zip.getEntry('fabric.mod.json')
-    if (!entry) throw new Error('Fabric 모드가 아닙니다. fabric.mod.json이 없습니다.')
     let meta
     try {
-        meta = JSON.parse(entry.getData().toString('utf8'))
-    } catch (_) {
-        throw new Error('fabric.mod.json 형식이 올바르지 않습니다.')
+        meta = JSON.parse(readZipEntry(buffer, 'fabric.mod.json').toString('utf8'))
+    } catch (err) {
+        if (err && err.message && err.message.includes('fabric.mod.json')) throw err
+        throw new Error('Fabric 모드가 아닙니다. fabric.mod.json을 읽을 수 없습니다.')
     }
     const modId = String(meta.id || '').trim()
     const version = String(meta.version || '').trim()
