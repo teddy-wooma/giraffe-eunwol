@@ -648,6 +648,12 @@ function createModDeploy({ db, config, audit }) {
         }
         const existing = findModule(current.server, meta.modId)
         const currentVersion = existing ? installedVersion(existing) : null
+        const secureIds = new Set(secureModules().map((module) => module.moduleId.replace(/^secure:/, '')))
+        secureIds.add('summary')
+        const normalizedSecureId = meta.modId.replace(/^eunwolcore-/, '')
+        if (secureIds.has(meta.modId) || secureIds.has(normalizedSecureId)) {
+            return { status: 409, payload: { ok: false, error: '보안 모드는 별도 보안 배포로 관리되어 이 페이지에서 업로드할 수 없습니다.' } }
+        }
         if (mode === 'new' && existing) {
             return { status: 409, payload: { ok: false, error: `이미 배포 중인 모드(${currentVersion || '버전 정보 없음'})입니다. 버전 업데이트를 선택해 주세요.` } }
         }
