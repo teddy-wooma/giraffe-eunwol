@@ -209,9 +209,9 @@ function securityEvent(db, kind, severity, data) {
         })
         if (alreadyLogged) return recent.length > 0 ? recent[0].id : null
     }
-    // 밴 계정이 반복 호출할 때 디스코드/보안 로그가 폭주하지 않도록 한 사용자·종류당 24시간에 1건만 남긴다.
+    // 밴 계정의 반복 호출은 한 사용자·종류당 1분에 1건만 남긴다.
     if (kind === 'banned_access' || kind === 'ban_evasion') {
-        const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+        const cutoff = new Date(Date.now() - 60 * 1000).toISOString()
         const recent = data.uuid
             ? db.prepare('SELECT id FROM security_events WHERE kind = ? AND uuid = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1').get(kind, data.uuid, cutoff)
             : (data.nickname
