@@ -407,23 +407,23 @@
           }
         },
         {
-          "id": "generated:villagetrade:0.2.6",
-          "name": "마을거래지원모드 0.2.6",
+          "id": "generated:villagetrade:0.2.7",
+          "name": "마을거래지원모드 0.2.7",
           "type": "FabricMod",
           "artifact": {
-            "size": 91097,
-            "MD5": "baa257210014dd37dda01a2f5c8a6e30",
-            "url": "https://eunwol.duckdns.org/dist-mods/villagetrade-0.2.6.jar"
+            "size": 91755,
+            "MD5": "324c1060818fc0b23f2f76cc6e34df41",
+            "url": "https://eunwol.duckdns.org/dist-mods/villagetrade-0.2.7.jar"
           }
         },
         {
-          "id": "generated:eunwolcalc:2.2.5",
-          "name": "은월계산모드 2.2.5",
+          "id": "generated:eunwolcalc:2.2.6",
+          "name": "은월계산모드 2.2.6",
           "type": "FabricMod",
           "artifact": {
-            "size": 81855,
-            "MD5": "6357b535086166cb48cead954cdcf353",
-            "url": "https://eunwol.duckdns.org/dist-mods/eunwolcalc-2.2.5.jar"
+            "size": 79499,
+            "MD5": "31d96013eb43e83c68f088b499227892",
+            "url": "https://eunwol.duckdns.org/dist-mods/eunwolcalc-2.2.6.jar"
           }
         }
       ]
