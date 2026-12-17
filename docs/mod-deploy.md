@@ -34,6 +34,19 @@ DISCORD_DEVELOPER_ROLE_ID=<개발자 역할 ID>
 승인 시 `distribution.json`은 타임스탬프 백업을 남긴 뒤 원자적으로 교체합니다.
 같은 버전 이하를 승인하려고 하면 배포하지 않고 거부합니다.
 
+## 삭제 요청
+
+`/mods`의 현재 배포 모드 목록에서 개발자·관리자는 모드별로 삭제 요청을 보낼 수 있습니다.
+관리자가 승인하면 `distribution.json`에서 해당 모듈이 제거됩니다. JAR 파일은 삭제하지 않고 보관합니다.
+
+```text
+GET  /api/mod-deploy/installed
+GET  /api/mod-deploy/delete-requests
+POST /api/mod-deploy/delete-requests
+POST /api/mod-deploy/delete-requests/{id}/approve
+POST /api/mod-deploy/delete-requests/{id}/reject
+```
+
 ## 디스코드 알림
 
 승인 요청이 생기면 봇이 `MOD_APPROVAL_CHANNEL_ID`(기본 `1569637541039181905`)에

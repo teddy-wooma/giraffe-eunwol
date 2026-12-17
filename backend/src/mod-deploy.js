@@ -49,6 +49,26 @@ function ensureTables(db) {
         );
         CREATE INDEX IF NOT EXISTS idx_mod_submissions_status ON mod_submissions(status, submitted_at);
         CREATE INDEX IF NOT EXISTS idx_mod_submissions_mod ON mod_submissions(mod_id, version);
+
+        CREATE TABLE IF NOT EXISTS mod_delete_requests (
+            id TEXT PRIMARY KEY,
+            module_id TEXT NOT NULL,
+            mod_id TEXT,
+            name TEXT,
+            version TEXT,
+            reason TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            requested_by_id TEXT,
+            requested_by_name TEXT,
+            requested_at TEXT NOT NULL,
+            reviewed_by_id TEXT,
+            reviewed_by_name TEXT,
+            reviewed_at TEXT,
+            note TEXT,
+            error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_mod_delete_status ON mod_delete_requests(status, requested_at);
+        CREATE INDEX IF NOT EXISTS idx_mod_delete_module ON mod_delete_requests(module_id);
     `)
 }
 
@@ -171,7 +191,7 @@ function createModDeploy({ db, config, audit }) {
         if (!server || !Array.isArray(server.modules)) {
             throw new Error('distribution.json의 서버 모듈 목록을 찾을 수 없습니다.')
         }
-        return { distribution, server }
+        return { distribution, server, mtime: fs.statSync(distributionPath).mtime.toISOString() }
     }
 
     function moduleVersion(module, modId) {
@@ -198,6 +218,102 @@ function createModDeploy({ db, config, audit }) {
             exists: module != null,
             version: moduleVersion(module, modId),
             name: module ? String(module.name || module.id || '') : null
+        }
+    }
+
+    function installedVersion(module) {
+        if (!module) return null
+        if (module.version != null && String(module.version).trim() !== '') return String(module.version).trim()
+        const id = String(module.id || '')
+        const parts = id.split(':')
+        if (id.startsWith('generated:') && parts.length >= 3) return parts.slice(2).join(':')
+        if (parts.length >= 2) return parts[parts.length - 1]
+        const url = String((module.artifact && module.artifact.url) || '')
+        const match = url.match(/-([0-9][A-Za-z0-9._+-]*?)(?:-[A-Za-z0-9]+)?\.jar(?:$|\?)/)
+        return match ? match[1] : null
+    }
+
+    function installedName(module) {
+        const full = String((module && (module.name || module.id)) || 'unknown')
+        const version = installedVersion(module)
+        if (!version) return full
+        for (const suffix of [version, version.split('+')[0]]) {
+            if (suffix && full.endsWith(' ' + suffix)) return full.slice(0, -(suffix.length + 1)).trim()
+        }
+        return full
+    }
+
+    function installedModId(module) {
+        if (module.modId) return String(module.modId)
+        const id = String(module.id || '')
+        if (id.startsWith('generated:')) return id.split(':')[1] || id
+        return id
+    }
+
+    function moduleUpdatedAt(module, distributionMtime) {
+        if (module.updatedAt) return String(module.updatedAt)
+        const url = String((module.artifact && module.artifact.url) || '')
+        if (url.includes('/dist-mods/')) {
+            try {
+                const name = decodeURIComponent(url.split('/dist-mods/')[1].split('?')[0])
+                return fs.statSync(path.join(distModsDir, name)).mtime.toISOString()
+            } catch (_) { /* fall through */ }
+        }
+        return distributionMtime
+    }
+
+    function installedModuleView(module, distributionMtime) {
+        const url = String((module.artifact && module.artifact.url) || '')
+        const modId = installedModId(module)
+        return {
+            moduleId: String(module.id || module.name || modId),
+            modId,
+            name: installedName(module),
+            fullName: String(module.name || module.id || modId),
+            version: installedVersion(module),
+            type: module.type || 'FabricMod',
+            source: url.includes('/dist-mods/') ? 'custom' : 'external',
+            url,
+            updatedAt: moduleUpdatedAt(module, distributionMtime)
+        }
+    }
+
+    function findModuleById(server, moduleId) {
+        const wanted = String(moduleId || '')
+        return (server.modules || []).find((module) => String(module.id || '') === wanted) || null
+    }
+
+    function installed() {
+        const current = readDistribution()
+        const modules = current.server.modules
+            .filter((module) => module && module.type === 'FabricMod')
+            .map((module) => installedModuleView(module, current.mtime))
+            .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        return {
+            ok: true,
+            mods: modules,
+            total: modules.length,
+            updatedAt: current.mtime
+        }
+    }
+
+    function jsonDeleteRequest(row, server) {
+        const current = server ? findModuleById(server, row.module_id) : null
+        return {
+            id: row.id,
+            moduleId: row.module_id,
+            modId: row.mod_id,
+            name: row.name,
+            version: row.version,
+            reason: row.reason,
+            status: row.status,
+            requestedBy: { id: row.requested_by_id, name: row.requested_by_name },
+            requestedAt: row.requested_at,
+            reviewedBy: row.reviewed_by_id ? { id: row.reviewed_by_id, name: row.reviewed_by_name } : null,
+            reviewedAt: row.reviewed_at || null,
+            note: row.note || null,
+            error: row.error || null,
+            installed: current != null
         }
     }
 
@@ -444,7 +560,120 @@ function createModDeploy({ db, config, audit }) {
         }
     }
 
-    return { list, upload, approve, reject }
+    function requestDelete(me, body) {
+        const moduleId = String((body && body.moduleId) || '').trim()
+        if (!moduleId) return { status: 400, payload: { ok: false, error: 'moduleId가 필요합니다.' } }
+        let current
+        try {
+            current = readDistribution()
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: err.message } }
+        }
+        const module = findModuleById(current.server, moduleId)
+        if (module == null || module.type !== 'FabricMod') {
+            return { status: 404, payload: { ok: false, error: '배포 중인 모드를 찾을 수 없습니다.' } }
+        }
+        const duplicate = db.prepare(
+            `SELECT id FROM mod_delete_requests WHERE module_id = ? AND status = 'pending' LIMIT 1`
+        ).get(moduleId)
+        if (duplicate) {
+            return { status: 409, payload: { ok: false, error: '이미 삭제 요청이 대기 중입니다.', requestId: duplicate.id } }
+        }
+        const id = `moddel_${crypto.randomUUID()}`
+        const now = nowIso()
+        db.prepare(`INSERT INTO mod_delete_requests
+            (id, module_id, mod_id, name, version, reason, status, requested_by_id, requested_by_name, requested_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+            .run(
+                id, moduleId, installedModId(module), installedName(module), installedVersion(module),
+                String((body && body.reason) || '').trim() || null, me.sub, me.name, now
+            )
+        if (typeof audit === 'function') {
+            audit(me.name, 'mod_delete_request_create', null, { requestId: id, moduleId, modId: installedModId(module) })
+        }
+        const row = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(id)
+        return { status: 201, payload: { ok: true, request: jsonDeleteRequest(row, current.server) } }
+    }
+
+    function listDelete(me) {
+        const admin = me.isAdmin !== false
+        const rows = admin
+            ? db.prepare('SELECT * FROM mod_delete_requests ORDER BY requested_at DESC, id DESC').all()
+            : db.prepare('SELECT * FROM mod_delete_requests WHERE requested_by_id = ? ORDER BY requested_at DESC, id DESC').all(me.sub)
+        let server = null
+        try { server = readDistribution().server } catch (_) { /* ignore */ }
+        const requests = rows.map((row) => jsonDeleteRequest(row, server))
+        return {
+            ok: true,
+            requests,
+            pendingCount: requests.filter((item) => item.status === 'pending').length,
+            canApprove: admin
+        }
+    }
+
+    function rejectDelete(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 거절할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(String(id || ''))
+        if (row == null) return { status: 404, payload: { ok: false, error: '삭제 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) {
+            return { status: 409, payload: { ok: false, error: '대기 중인 삭제 요청만 거절할 수 있습니다.' } }
+        }
+        const now = nowIso()
+        db.prepare(`UPDATE mod_delete_requests
+            SET status = 'rejected', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL
+            WHERE id = ?`).run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+        if (typeof audit === 'function') {
+            audit(me.name, 'mod_delete_request_reject', null, { requestId: row.id, moduleId: row.module_id })
+        }
+        const updated = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(row.id)
+        return { status: 200, payload: { ok: true, request: jsonDeleteRequest(updated, null) } }
+    }
+
+    function approveDelete(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 승인할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(String(id || ''))
+        if (row == null) return { status: 404, payload: { ok: false, error: '삭제 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) {
+            return { status: 409, payload: { ok: false, error: '대기 중이거나 실패한 요청만 승인할 수 있습니다.' } }
+        }
+        let current
+        try {
+            current = readDistribution()
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: err.message } }
+        }
+        const module = findModuleById(current.server, row.module_id)
+        if (module == null) {
+            return { status: 409, payload: { ok: false, error: '이미 배포 목록에서 제거된 모드입니다.' } }
+        }
+        try {
+            current.server.modules = current.server.modules.filter((item) => item !== module)
+            fs.copyFileSync(distributionPath, `${distributionPath}.bak-${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}`)
+            const tempPath = `${distributionPath}.tmp-${process.pid}-${Date.now()}`
+            fs.writeFileSync(tempPath, JSON.stringify(current.distribution, null, 2) + '\n', 'utf8')
+            fs.renameSync(tempPath, distributionPath)
+            const now = nowIso()
+            db.prepare(`UPDATE mod_delete_requests
+                SET status = 'approved', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL
+                WHERE id = ?`).run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            if (typeof audit === 'function') {
+                audit(me.name, 'mod_delete_request_approve', null, { requestId: row.id, moduleId: row.module_id, backupPath: `${distributionPath}.bak` })
+            }
+            const updated = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(row.id)
+            return { status: 200, payload: { ok: true, request: jsonDeleteRequest(updated, current.server) } }
+        } catch (err) {
+            const now = nowIso()
+            db.prepare(`UPDATE mod_delete_requests
+                SET status = 'failed', error = ?, reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?
+                WHERE id = ?`).run(String(err.message || err), me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            return { status: 500, payload: { ok: false, error: '삭제 처리에 실패했습니다: ' + String(err.message || err) } }
+        }
+    }
+
+    return {
+        list, upload, approve, reject, installed,
+        requestDelete, listDelete, approveDelete, rejectDelete
+    }
 }
 
 function writeAudit(db, actor, action, target, payload) {
@@ -500,4 +729,24 @@ function adminReject(ctx) {
     return service.reject({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
 }
 
-module.exports = { createModDeploy, adminList, adminApprove, adminReject }
+function adminDeleteList(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    return { status: 200, payload: service.listDelete({ sub: 'discord', name: 'discord', isAdmin: true }) }
+}
+
+function adminDeleteApprove(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.approveDelete({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
+function adminDeleteReject(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.rejectDelete({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
+module.exports = {
+    createModDeploy, adminList, adminApprove, adminReject,
+    adminDeleteList, adminDeleteApprove, adminDeleteReject
+}

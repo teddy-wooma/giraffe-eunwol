@@ -78,6 +78,22 @@ class Backend {
         })
     }
 
+    async listModDeleteRequests(status) {
+        const query = status ? `?status=${encodeURIComponent(status)}` : ''
+        const res = await this.request('GET', `/v1/admin/mod-delete-requests${query}`)
+        if (res.status !== 200 || res.body == null) {
+            throw new Error(`mod delete requests 조회 실패 (${res.status})`)
+        }
+        return res.body.requests || []
+    }
+
+    async decideModDelete(id, action, note, actor) {
+        return this.request('POST', `/v1/admin/mod-delete-requests/${encodeURIComponent(id)}/${action}`, {
+            note: note || null,
+            actor: actor || 'discord'
+        })
+    }
+
     async overview() {
         const res = await this.request('GET', '/v1/admin/overview')
         return res.body

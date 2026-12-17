@@ -354,7 +354,7 @@ function apiOverview() {
             online: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?', twoMinAgo),
             inGame: one('SELECT COUNT(*) AS c FROM game_sessions WHERE left_at IS NULL AND updated_at > ?', twoMinAgo),
             pending: one(`SELECT COUNT(*) AS c FROM approval_requests WHERE status IN ('pending', 'held')`),
-            modPending: one(`SELECT COUNT(*) AS c FROM mod_submissions WHERE status = 'pending'`),
+            modPending: one(`SELECT (SELECT COUNT(*) FROM mod_submissions WHERE status = 'pending') + (SELECT COUNT(*) FROM mod_delete_requests WHERE status = 'pending') AS c`),
             banned: one(`SELECT COUNT(*) AS c FROM users WHERE status = 'banned'`),
             todayUnique: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE started_at >= ?', today),
             totalUsers: one("SELECT COUNT(*) AS c FROM users WHERE status != 'banned'")
@@ -1137,6 +1137,38 @@ function apiReports(limit = 100) {
                 const id = decodeURIComponent(p.slice('/api/mod-deploy/submissions/'.length, -'/reject'.length))
                 const body = await readBody(req)
                 const result = modDeploy.reject(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p === '/api/mod-deploy/installed' && req.method === 'GET') {
+                try {
+                    sendJson(res, 200, modDeploy.installed())
+                } catch (err) {
+                    sendJson(res, 500, { ok: false, error: err.message })
+                }
+                return true
+            }
+            if (p === '/api/mod-deploy/delete-requests' && req.method === 'GET') {
+                sendJson(res, 200, modDeploy.listDelete(me))
+                return true
+            }
+            if (p === '/api/mod-deploy/delete-requests' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = modDeploy.requestDelete(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/delete-requests/') && p.endsWith('/approve') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/delete-requests/'.length, -'/approve'.length))
+                const body = await readBody(req)
+                const result = modDeploy.approveDelete(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/delete-requests/') && p.endsWith('/reject') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/delete-requests/'.length, -'/reject'.length))
+                const body = await readBody(req)
+                const result = modDeploy.rejectDelete(me, id, body.note)
                 sendJson(res, result.status, result.payload)
                 return true
             }

@@ -68,6 +68,7 @@ let pollTimer = null
 let polling = false
 let purchasePolling = false
 let modPolling = false
+let modDeletePolling = false
 
 // -----------------------------------------------------------------------------
 // 유틸
@@ -319,6 +320,130 @@ async function applyModDecision(submissionId, action, actor, note) {
         console.error('[bot] 모드 승인 스레드 갱신 실패:', err.message)
     }
     return { ok: true, message: action === 'approve' ? '승인했습니다.' : '거절했습니다.' }
+}
+
+async function createThreadForModDelete(request) {
+    const embed = new EmbedBuilder()
+        .setTitle('모드 삭제 승인 요청')
+        .setColor(0x8e7cc3)
+        .setDescription('배포 목록에서 모드를 제거해도 되는지 확인해 주세요.')
+        .addFields(
+            { name: '모드', value: `${request.name || request.modId} (${request.modId || '-'})`, inline: false },
+            { name: '버전', value: request.version || '-', inline: true },
+            { name: '모듈 ID', value: request.moduleId || '-', inline: false },
+            { name: '요청자', value: (request.requestedBy && request.requestedBy.name) || '-', inline: true },
+            { name: '요청 시각', value: kst(request.requestedAt), inline: true },
+            { name: '사유', value: request.reason || '-', inline: false }
+        )
+        .setFooter({ text: '승인 시 배포 목록에서 제거됩니다.' })
+        .setTimestamp(new Date())
+
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(`moddel|${request.id}|approved`)
+            .setLabel('승인')
+            .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId(`moddel|${request.id}|rejected`)
+            .setLabel('거절')
+            .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+            .setLabel('대시보드에서 확인')
+            .setStyle(ButtonStyle.Link)
+            .setURL(`${(process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org').replace(/\/+$/, '')}/mods`)
+    )
+
+    const thread = await modApprovalChannel.threads.create({
+        name: `[모드삭제] ${request.name || request.modId} ${request.version || ''}`.slice(0, 100),
+        message: { embeds: [embed], components: [row] },
+        appliedTags: [modTagId(TAGS.pending)].filter(Boolean)
+    })
+    store.saveModDelete(db, request.id, thread.id, 'pending')
+    console.log(`[bot] 모드 삭제 승인 스레드 생성: ${request.id} → ${thread.id}`)
+    return thread
+}
+
+async function updateModDeleteThread(record, request) {
+    const thread = await client.channels.fetch(record.thread_id)
+    if (thread == null) return
+    const status = request.status
+    const label = modStatusLabel(status)
+    const color = status === 'approved' ? 0x4caf50 : status === 'rejected' ? 0xe05252 : status === 'failed' ? 0xe0a852 : 0x8e7cc3
+    const embed = new EmbedBuilder()
+        .setTitle(`모드 삭제 요청 · ${label}`)
+        .setColor(color)
+        .setDescription(
+            `${request.name || request.modId} ${request.version || ''}\n` +
+            (status === 'failed' && request.error ? `오류: ${request.error}` : '대시보드에서 처리되었습니다.')
+        )
+        .addFields(
+            { name: '요청 ID', value: request.id || '-', inline: false },
+            { name: '처리자', value: (request.reviewedBy && request.reviewedBy.name) || '-' , inline: true },
+            { name: '사유', value: request.reason || '-', inline: false }
+        )
+        .setTimestamp(new Date())
+    if (request.note) embed.addFields({ name: '메모', value: request.note })
+    await thread.send({ embeds: [embed] })
+    if (status === 'approved' || status === 'rejected') {
+        const tag = modTagId(status === 'approved' ? TAGS.approved : TAGS.denied)
+        if (tag) await thread.setAppliedTags([tag])
+        await thread.setLocked(true)
+        setTimeout(() => thread.setArchived(true).catch(() => {}), 3000)
+    }
+    store.setModDeleteStatus(db, request.id, status)
+}
+
+async function pollModDeleteRequests() {
+    if (modDeletePolling) return
+    modDeletePolling = true
+    try {
+        const requests = await backend.listModDeleteRequests()
+        for (const request of requests) {
+            const record = store.getModDelete(db, request.id)
+            if (record == null) {
+                if (request.status !== 'pending') continue
+                try {
+                    await createThreadForModDelete(request)
+                } catch (err) {
+                    console.error(`[bot] 모드 삭제 스레드 생성 실패 ${request.id}:`, err.message)
+                }
+                continue
+            }
+            if (record.status !== request.status) {
+                try {
+                    await updateModDeleteThread(record, request)
+                } catch (err) {
+                    console.error(`[bot] 모드 삭제 스레드 갱신 실패 ${request.id}:`, err.message)
+                }
+            }
+        }
+    } catch (err) {
+        console.error('[bot] 모드 삭제 요청 조회 실패:', err.message)
+    } finally {
+        modDeletePolling = false
+    }
+}
+
+async function applyModDeleteDecision(requestId, action, actor, note) {
+    const record = store.getModDelete(db, requestId)
+    if (record == null) return { ok: false, message: '이 삭제 요청은 디스코드 스레드와 연결되어 있지 않습니다.' }
+    if (record.status !== 'pending' && record.status !== 'failed') {
+        return { ok: false, message: '이미 처리된 삭제 요청입니다.' }
+    }
+    const res = await backend.decideModDelete(requestId, action, note, actor)
+    if (res.status === 409) return { ok: false, message: '이미 처리되었거나 삭제할 수 없는 상태입니다.' }
+    if (res.status !== 200) {
+        return { ok: false, message: `처리 실패 (${res.status}) ${res.body && res.body.error ? res.body.error : ''}` }
+    }
+    const status = action === 'approve' ? 'approved' : 'rejected'
+    const request = res.body && res.body.request ? res.body.request : { id: requestId, status, note }
+    try {
+        await updateModDeleteThread(record, request)
+    } catch (err) {
+        store.setModDeleteStatus(db, requestId, status)
+        console.error('[bot] 모드 삭제 스레드 갱신 실패:', err.message)
+    }
+    return { ok: true, message: action === 'approve' ? '모드 삭제를 승인했습니다.' : '모드 삭제를 거절했습니다.' }
 }
 
 async function poll() {
@@ -734,6 +859,9 @@ client.once(Events.ClientReady, async (readyClient) => {
     await pollModRequests()
     setInterval(pollModRequests, 10000)
 
+    await pollModDeleteRequests()
+    setInterval(pollModDeleteRequests, 10000)
+
     await syncDashboardDecisions()
     setInterval(syncDashboardDecisions, 15000)
 
@@ -747,6 +875,27 @@ client.once(Events.ClientReady, async (readyClient) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isButton()) return
+    if (interaction.customId.startsWith('moddel|')) {
+        if (!isAdmin(interaction.member)) {
+            await interaction.reply({ content: '처리 권한이 없습니다.', flags: MessageFlags.Ephemeral })
+            return
+        }
+        const [, requestId, action] = interaction.customId.split('|')
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+        try {
+            const result = await applyModDeleteDecision(
+                requestId,
+                action === 'approved' ? 'approve' : 'reject',
+                `${interaction.user.tag} (${interaction.user.id})`,
+                null
+            )
+            await interaction.editReply(result.message)
+        } catch (err) {
+            console.error('[bot] 모드 삭제 버튼 처리 실패:', err)
+            await interaction.editReply('처리 중 오류가 발생했습니다.')
+        }
+        return
+    }
     if (interaction.customId.startsWith('moddec|')) {
         if (!isAdmin(interaction.member)) {
             await interaction.reply({ content: '처리 권한이 없습니다.', flags: MessageFlags.Ephemeral })
@@ -792,6 +941,21 @@ client.on(Events.MessageCreate, async (message) => {
     if (!message.channel.isThread()) return
     if (message.channel.parentId !== config.forumChannelId && message.channel.parentId !== config.modApprovalChannelId) return
     if (!isAdmin(message.member)) return
+
+    const modDeleteRecord = store.getModDeleteByThread(db, message.channel.id)
+    if (modDeleteRecord != null) {
+        const deleteMatch = /^(승인|거절)\s*([\s\S]*)$/.exec(message.content.trim())
+        if (deleteMatch == null) return
+        const action = deleteMatch[1] === '승인' ? 'approve' : 'reject'
+        try {
+            const result = await applyModDeleteDecision(modDeleteRecord.request_id, action, `${message.author.tag} (${message.author.id})`, deleteMatch[2].trim() || null)
+            await message.reply(result.message)
+        } catch (err) {
+            console.error('[bot] 모드 삭제 댓글 처리 실패:', err)
+            await message.reply('처리 중 오류가 발생했습니다.')
+        }
+        return
+    }
 
     const modRecord = store.getModByThread(db, message.channel.id)
     if (modRecord != null) {

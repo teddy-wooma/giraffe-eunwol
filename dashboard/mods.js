@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [] };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [] };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -46,9 +46,16 @@
         }[status] || status;
     }
 
+    function updatePendingSummary() {
+        const uploadPending = state.submissions.filter((item) => item.status === 'pending').length;
+        const deletePending = state.deleteRequests.filter((item) => item.status === 'pending').length;
+        const total = uploadPending + deletePending;
+        $('pendingSummary').textContent = total > 0 ? `승인 대기 ${total}개` : '';
+    }
+
     function renderSubmissions(data) {
         state.submissions = data.submissions || [];
-        $('pendingSummary').textContent = data.pendingCount > 0 ? `승인 대기 ${data.pendingCount}개` : '';
+        updatePendingSummary();
         const body = $('submissionBody');
         if (state.submissions.length === 0) {
             body.innerHTML = '<tr><td colspan="8" class="empty">승인 요청이 없습니다.</td></tr>';
@@ -103,10 +110,10 @@
                         method: 'POST',
                         body: JSON.stringify({ note })
                     });
-                    await loadSubmissions();
+                    await loadAll();
                 } catch (err) {
                     window.alert('승인 실패: ' + err.message);
-                    await loadSubmissions();
+                    await loadAll();
                 }
             });
         });
@@ -120,12 +127,149 @@
                         method: 'POST',
                         body: JSON.stringify({ note })
                     });
-                    await loadSubmissions();
+                    await loadAll();
                 } catch (err) {
                     window.alert('거절 실패: ' + err.message);
                 }
             });
         });
+    }
+
+    function loadAll() {
+        return loadDeleteRequests()
+            .then(() => loadInstalled())
+            .then(() => loadSubmissions());
+    }
+
+    function renderInstalled(data) {
+        state.installed = data.mods || [];
+        $('installedSummary').textContent = `${data.total || 0}개`;
+        const body = $('installedBody');
+        if (state.installed.length === 0) {
+            body.innerHTML = '<tr><td colspan="5" class="empty">배포 중인 모드가 없습니다.</td></tr>';
+            return;
+        }
+        const pendingDelete = new Map(
+            state.deleteRequests
+                .filter((item) => item.status === 'pending')
+                .map((item) => [item.moduleId, item])
+        );
+        body.innerHTML = state.installed.map((item) => {
+            const pending = pendingDelete.get(item.moduleId);
+            const action = pending
+                ? '<span class="state pending">삭제 요청 대기</span>'
+                : `<button class="action danger" data-delete-module="${escapeHtml(item.moduleId)}">삭제 요청</button>`;
+            const source = item.source === 'custom' ? '커스텀' : '외부';
+            return `<tr>
+                <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
+                <td>${escapeHtml(item.version || '-')}</td>
+                <td>${escapeHtml(source)}</td>
+                <td>${escapeHtml(formatTime(item.updatedAt))}</td>
+                <td>${action}</td>
+            </tr>`;
+        }).join('');
+
+        body.querySelectorAll('[data-delete-module]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const reason = window.prompt('삭제 요청 사유 (선택)', '');
+                if (reason == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/delete-requests', {
+                        method: 'POST',
+                        body: JSON.stringify({ moduleId: button.dataset.deleteModule, reason })
+                    });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('삭제 요청 실패: ' + err.message);
+                    await loadAll();
+                }
+            });
+        });
+    }
+
+    async function loadInstalled() {
+        try {
+            const data = await api('/api/mod-deploy/installed');
+            renderInstalled(data);
+        } catch (err) {
+            $('installedBody').innerHTML = `<tr><td colspan="5" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    function renderDeleteRequests(data) {
+        state.deleteRequests = data.requests || [];
+        updatePendingSummary();
+        const body = $('deleteBody');
+        if (state.deleteRequests.length === 0) {
+            body.innerHTML = '<tr><td colspan="7" class="empty">삭제 요청이 없습니다.</td></tr>';
+            return;
+        }
+        const admin = !!(state.me && state.me.isAdmin);
+        body.innerHTML = state.deleteRequests.map((item) => {
+            let actions = '';
+            if (admin && ['pending', 'failed'].includes(item.status)) {
+                actions = `<div class="sub-actions">
+                    <button class="action primary" data-approve-delete="${escapeHtml(item.id)}">승인</button>
+                    <button class="action danger" data-reject-delete="${escapeHtml(item.id)}">거절</button>
+                </div>`;
+            } else {
+                actions = '<span class="muted">-</span>';
+            }
+            return `<tr>
+                <td>${escapeHtml(item.name || item.modId)}<div class="sub-id">${escapeHtml(item.moduleId)}</div></td>
+                <td>${escapeHtml(item.version || '-')}</td>
+                <td>${escapeHtml(item.requestedBy && item.requestedBy.name ? item.requestedBy.name : '-')}</td>
+                <td>${escapeHtml(formatTime(item.requestedAt))}</td>
+                <td>${escapeHtml(item.reason || '-')}</td>
+                <td><span class="state ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>${item.error ? `<div class="sub-note">${escapeHtml(item.error)}</div>` : ''}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join('');
+
+        body.querySelectorAll('[data-approve-delete]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('승인 메모 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/delete-requests/' + encodeURIComponent(button.dataset.approveDelete) + '/approve', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('삭제 승인 실패: ' + err.message);
+                    await loadAll();
+                }
+            });
+        });
+        body.querySelectorAll('[data-reject-delete]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('거절 사유 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/delete-requests/' + encodeURIComponent(button.dataset.rejectDelete) + '/reject', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('삭제 거절 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    async function loadDeleteRequests() {
+        try {
+            const data = await api('/api/mod-deploy/delete-requests');
+            $('deleteBody').innerHTML = '';
+            renderDeleteRequests(data);
+        } catch (err) {
+            $('deleteBody').innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
     }
 
     async function loadSubmissions() {
@@ -177,7 +321,7 @@
             $('uploadStatus').textContent = '승인 요청을 보냈습니다: ' + (data.submission && data.submission.name ? data.submission.name : file.name);
             input.value = '';
             $('fileName').textContent = '선택한 파일 없음';
-            await loadSubmissions();
+            await loadAll();
         } catch (err) {
             $('uploadStatus').textContent = '업로드 실패: ' + err.message;
         } finally {
@@ -202,7 +346,7 @@
             }
             $('modsContent').style.display = 'block';
             $('accessMessage').style.display = 'none';
-            await loadSubmissions();
+            await loadAll();
         } catch (err) {
             if (err.message !== 'unauthorized') showAccess('로그인 상태를 확인하지 못했습니다: ' + err.message);
         }
@@ -214,7 +358,7 @@
         $('uploadBtn').disabled = !file;
     });
     $('uploadBtn').addEventListener('click', upload);
-    $('refreshBtn').addEventListener('click', loadSubmissions);
+    $('refreshBtn').addEventListener('click', loadAll);
     $('logoutBtn').addEventListener('click', async () => {
         await fetch('/auth/logout', { method: 'POST' });
         window.location.href = '/auth/discord';
