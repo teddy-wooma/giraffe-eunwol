@@ -331,7 +331,7 @@ function createModDeploy({ db, config, audit }) {
     }
 
     function findModule(server, modId) {
-        const modules = server.modules || []
+        const modules = [...(server.modules || []), ...(server.disabledModules || [])]
         return modules.find((module) => {
             if (module && module.modId === modId) return true
             const id = String((module && module.id) || '')
@@ -392,7 +392,7 @@ function createModDeploy({ db, config, audit }) {
         return distributionMtime
     }
 
-    function installedModuleView(module, distributionMtime) {
+    function installedModuleView(module, distributionMtime, enabled = true) {
         const url = String((module.artifact && module.artifact.url) || '')
         const modId = installedModId(module)
         return {
@@ -405,6 +405,7 @@ function createModDeploy({ db, config, audit }) {
             type: module.type || 'FabricMod',
             source: url.includes('/dist-mods/') ? 'custom' : 'external',
             secure: false,
+            enabled: enabled !== false,
             deletable: true,
             url,
             updatedAt: moduleUpdatedAt(module, distributionMtime)
@@ -440,6 +441,7 @@ function createModDeploy({ db, config, audit }) {
                     type: 'FabricMod',
                     source: 'secure',
                     secure: true,
+                    enabled: file.disabled !== true,
                     deletable: false,
                     url: null,
                     updatedAt: file.updatedAt || updatedAt
@@ -849,28 +851,93 @@ function createModDeploy({ db, config, audit }) {
 
     function findModuleById(server, moduleId) {
         const wanted = String(moduleId || '')
-        return (server.modules || []).find((module) => String(module.id || '') === wanted) || null
+        return [...(server.modules || []), ...(server.disabledModules || [])]
+            .find((module) => String(module.id || '') === wanted) || null
     }
 
     function installed() {
         const current = readDistribution()
-        const modules = current.server.modules
+        const active = current.server.modules
             .filter((module) => module && module.type === 'FabricMod')
-            .map((module) => installedModuleView(module, current.mtime))
+            .map((module) => installedModuleView(module, current.mtime, true))
+        const disabled = (current.server.disabledModules || [])
+            .filter((module) => module && module.type === 'FabricMod')
+            .map((module) => installedModuleView(module, current.mtime, false))
         const secure = secureModules()
-        const all = [...modules, ...secure].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        const all = [...active, ...disabled, ...secure].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         return {
             ok: true,
             mods: all,
             total: all.length,
-            distributionCount: modules.length,
+            distributionCount: active.length + disabled.length,
+            activeCount: active.length,
+            disabledCount: disabled.length,
             secureCount: secure.length,
             updatedAt: current.mtime
         }
     }
 
-    function jsonDeleteRequest(row, server) {
-        const current = server ? findModuleById(server, row.module_id) : null
+    function toggle(me, body) {
+        if (me.isAdmin === false) {
+            return { status: 403, payload: { ok: false, error: '관리자만 배포 상태를 변경할 수 있습니다.' } }
+        }
+        const moduleId = String((body && body.moduleId) || '').trim()
+        const enabled = body && (body.enabled === true || body.enabled === 'true')
+        if (!moduleId) return { status: 400, payload: { ok: false, error: 'moduleId가 필요합니다.' } }
+        if (moduleId.startsWith('secure:')) {
+            const secureId = moduleId.slice('secure:'.length)
+            const key = Buffer.from(String(config.secureModsKey || '').trim(), 'base64')
+            if (key.length !== 32) return { status: 500, payload: { ok: false, error: '보안 모드 키가 설정되지 않았습니다.' } }
+            let manifest
+            try { manifest = JSON.parse(fs.readFileSync(secureManifestPath, 'utf8')) } catch (err) {
+                return { status: 500, payload: { ok: false, error: err.message } }
+            }
+            const target = (manifest.files || []).find((item) => item.id === secureId)
+            if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
+            if (enabled) delete target.disabled
+            else target.disabled = true
+            manifest.generatedAt = nowIso()
+            manifest.files.sort((a, b) => String(a.id).localeCompare(String(b.id)))
+            try {
+                writeSecureManifest(manifest, key)
+            } catch (err) {
+                return { status: 500, payload: { ok: false, error: '보안 모드 배포 상태 변경 실패: ' + err.message } }
+            }
+            if (typeof audit === 'function') audit(me.name, 'secure_mod_deploy_toggle', null, { secureId, enabled })
+            return { status: 200, payload: { ok: true, moduleId, enabled, secure: true } }
+        }
+
+        let current
+        try { current = readDistribution() } catch (err) { return { status: 500, payload: { ok: false, error: err.message } } }
+        const module = findModuleById(current.server, moduleId)
+        if (!module) return { status: 404, payload: { ok: false, error: '배포 중인 모드를 찾을 수 없습니다.' } }
+        const active = current.server.modules || []
+        const disabled = current.server.disabledModules || []
+        const inActive = active.includes(module)
+        const inDisabled = disabled.includes(module)
+        if (enabled) {
+            if (!inActive) {
+                current.server.modules = [...active.filter((item) => item !== module), module]
+                current.server.disabledModules = disabled.filter((item) => item !== module)
+            }
+        } else if (!inDisabled) {
+            current.server.modules = active.filter((item) => item !== module)
+            current.server.disabledModules = [...disabled.filter((item) => item !== module), module]
+        }
+        try {
+            const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+            fs.copyFileSync(distributionPath, `${distributionPath}.bak-${stamp}`)
+            const tempPath = `${distributionPath}.tmp-${process.pid}-${Date.now()}`
+            fs.writeFileSync(tempPath, JSON.stringify(current.distribution, null, 2) + '\n', 'utf8')
+            fs.renameSync(tempPath, distributionPath)
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: '배포 상태 변경 실패: ' + err.message } }
+        }
+        if (typeof audit === 'function') audit(me.name, 'mod_deploy_toggle', null, { moduleId, modId: installedModId(module), enabled })
+        return { status: 200, payload: { ok: true, moduleId, modId: installedModId(module), enabled } }
+    }
+
+    function jsonDeleteRequest(row, server) {        const current = server ? findModuleById(server, row.module_id) : null
         return {
             id: row.id,
             moduleId: row.module_id,
@@ -1273,8 +1340,13 @@ function createModDeploy({ db, config, audit }) {
                 }
             }
             if (existing) {
+                const disabledList = server.disabledModules || []
                 const index = server.modules.indexOf(existing)
-                server.modules[index] = nextModule
+                const disabledIndex = disabledList.indexOf(existing)
+                if (index >= 0) server.modules[index] = nextModule
+                else if (disabledIndex >= 0) disabledList[disabledIndex] = nextModule
+                else server.modules.push(nextModule)
+                if (disabledList.length > 0) server.disabledModules = disabledList
             } else {
                 server.modules.push(nextModule)
             }
@@ -1414,6 +1486,9 @@ function createModDeploy({ db, config, audit }) {
         }
         try {
             current.server.modules = current.server.modules.filter((item) => item !== module)
+            if (Array.isArray(current.server.disabledModules)) {
+                current.server.disabledModules = current.server.disabledModules.filter((item) => item !== module)
+            }
             const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
             const backupPath = `${distributionPath}.bak-${stamp}`
             fs.copyFileSync(distributionPath, backupPath)
@@ -1555,7 +1630,10 @@ function createModDeploy({ db, config, audit }) {
                 }
             }
             const index = current.server.modules.indexOf(module)
-            current.server.modules[index] = nextModule
+            const disabledIndex = (current.server.disabledModules || []).indexOf(module)
+            if (index >= 0) current.server.modules[index] = nextModule
+            else if (disabledIndex >= 0) current.server.disabledModules[disabledIndex] = nextModule
+            else current.server.modules.push(nextModule)
             const stamp = now.replace(/[-:TZ.]/g, '').slice(0, 14)
             fs.copyFileSync(distributionPath, `${distributionPath}.bak-${stamp}`)
             const tempPath = `${distributionPath}.tmp-${process.pid}-${Date.now()}`
@@ -1580,6 +1658,7 @@ function createModDeploy({ db, config, audit }) {
 
     return {
         list, upload, approve, reject, installed, versionHistory,
+        toggle,
         requestDelete, listDelete, approveDelete, rejectDelete,
         requestRollback, listRollback, approveRollback, rejectRollback,
         secureUpdate, secureUpdateRequest, listSecureUpdates, approveSecureUpdate, rejectSecureUpdate,

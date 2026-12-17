@@ -1202,6 +1202,12 @@ function apiReports(limit = 100) {
                 }
                 return true
             }
+            if (p === '/api/mod-deploy/toggle' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = modDeploy.toggle(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
             if (p === '/api/mod-deploy/delete-requests' && req.method === 'GET') {
                 sendJson(res, 200, modDeploy.listDelete(me))
                 return true

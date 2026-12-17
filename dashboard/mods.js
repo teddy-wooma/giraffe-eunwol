@@ -157,10 +157,11 @@
         state.installed = data.mods || [];
         const distributionCount = data.distributionCount || 0;
         const secureCount = data.secureCount || 0;
-        $('installedSummary').textContent = `총 ${data.total || 0}개${secureCount ? ` · 일반 ${distributionCount} · 보안 ${secureCount}` : ''}`;
+        const disabledCount = data.disabledCount || 0;
+        $('installedSummary').textContent = `총 ${data.total || 0}개${secureCount ? ` · 일반 ${distributionCount} · 보안 ${secureCount}` : ''}${disabledCount ? ` · 중지 ${disabledCount}` : ''}`;
         const body = $('installedBody');
         if (state.installed.length === 0) {
-            body.innerHTML = '<tr><td colspan="5" class="empty">배포 중인 모드가 없습니다.</td></tr>';
+            body.innerHTML = '<tr><td colspan="6" class="empty">배포 중인 모드가 없습니다.</td></tr>';
             return;
         }
         const pendingDelete = new Map(
@@ -183,8 +184,11 @@
                     ${deleteAction}
                 </div>`;
             const source = item.secure ? '보안' : item.source === 'custom' ? '커스텀' : '외부';
+            const enabled = item.enabled !== false;
+            const admin = !!(state.me && state.me.isAdmin);
             return `<tr>
-                <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
+                <td><input type="checkbox" data-toggle-module="${escapeHtml(item.moduleId)}" ${enabled ? 'checked' : ''} ${admin ? '' : 'disabled'} title="배포 상태 변경"></td>
+                <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div>${enabled ? '' : '<div class="sub-note">배포 중지됨</div>'}</td>
                 <td>${escapeHtml(item.version || '-')}</td>
                 <td>${escapeHtml(source)}</td>
                 <td>${escapeHtml(formatTime(item.updatedAt))}</td>
@@ -212,6 +216,23 @@
         body.querySelectorAll('[data-history-module]').forEach((button) => {
             button.addEventListener('click', () => {
                 loadVersions(button.dataset.historyModule);
+            });
+        });
+        body.querySelectorAll('[data-toggle-module]').forEach((checkbox) => {
+            checkbox.addEventListener('change', async () => {
+                const enabled = checkbox.checked;
+                checkbox.disabled = true;
+                try {
+                    await api('/api/mod-deploy/toggle', {
+                        method: 'POST',
+                        body: JSON.stringify({ moduleId: checkbox.dataset.toggleModule, enabled })
+                    });
+                    await loadAll();
+                } catch (err) {
+                    checkbox.checked = !enabled;
+                    checkbox.disabled = false;
+                    window.alert('배포 상태 변경 실패: ' + err.message);
+                }
             });
         });
         renderUpdateTargets();
@@ -632,7 +653,7 @@
     }
 
     function renderUpdateTargets() {
-        const targets = state.installed.filter((item) => !item.secure);
+        const targets = state.installed.filter((item) => !item.secure && item.enabled !== false);
         const search = String($('updateTargetSearch').value || '').trim().toLowerCase();
         if (!targets.some((item) => item.modId === state.updateTarget)) state.updateTarget = '';
         const filtered = targets.filter((item) => {

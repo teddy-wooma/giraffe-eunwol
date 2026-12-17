@@ -690,6 +690,46 @@ function installOptionalMods(instanceDir) {
     }
 }
 
+function cleanupDisabledMods(server) {
+    try {
+        if (!server || !server.rawServer) return
+        const disabled = Array.isArray(server.rawServer.disabledModules) ? server.rawServer.disabledModules : []
+        if (disabled.length === 0) return
+        const fs = require('fs')
+        const path = require('path')
+        const commonDir = ConfigManager.getCommonDirectory()
+        const root = path.join(commonDir, 'mods', 'fabric')
+        if (!fs.existsSync(root)) return
+        const names = new Set()
+        for (const mod of disabled) {
+            const artifact = mod && mod.artifact
+            if (!artifact) continue
+            for (const value of [artifact.url, artifact.path]) {
+                if (!value) continue
+                try {
+                    const text = String(value).split('?')[0]
+                    const base = path.basename(decodeURIComponent(text))
+                    if (base.endsWith('.jar')) names.add(base)
+                } catch (_) { /* ignore invalid artifact name */ }
+            }
+        }
+        if (names.size === 0) return
+        const walk = (dir) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name)
+                if (entry.isDirectory()) walk(full)
+                else if (entry.isFile() && names.has(entry.name)) {
+                    fs.rmSync(full, { force: true })
+                    loggerLanding.info('[mods] disabled mod removed: ' + entry.name)
+                }
+            }
+        }
+        walk(root)
+    } catch (err) {
+        loggerLanding.warn('[mods] disabled mod cleanup failed: ' + err.message)
+    }
+}
+
 function enforceKeybinds(instanceDir) {
     try {
         const fs = require('fs')
@@ -757,6 +797,7 @@ async function dlAsync(login = true, slot = null) {
     }
 
     const serv = distro.getServerById(ConfigManager.getSelectedServer())
+    cleanupDisabledMods(serv)
     const slotInfo = slot != null ? ConfigManager.getDualSlots()[slot] : null
     const authUser = slot != null
         ? (slotInfo != null ? (ConfigManager.getAuthAccounts()[slotInfo.uuid] || null) : null)

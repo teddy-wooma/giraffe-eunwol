@@ -387,7 +387,27 @@ async function ensureSecureMods() {
     let downloaded = 0
     let reused = 0
     const jars = []
-    for (const file of manifest.files) {
+    const disabledFiles = manifest.files.filter((file) => file && file.disabled === true)
+    for (const file of disabledFiles) {
+        try {
+            const target = secureModCachePath(file)
+            fs.rmSync(target, { force: true })
+            fs.rmSync(target + '.meta.json', { force: true })
+        } catch (err) {
+            console.warn('[backend] disabled secure cache cleanup skipped:', err.message)
+        }
+        try {
+            if (typeof file.sourceUrl === 'string' && file.sourceSha256) {
+                const direct = directCachePath(file)
+                fs.rmSync(direct, { force: true })
+                fs.rmSync(direct + '.meta.json', { force: true })
+            }
+        } catch (err) {
+            console.warn('[backend] disabled secure direct cleanup skipped:', err.message)
+        }
+    }
+    const activeFiles = manifest.files.filter((file) => file && file.disabled !== true)
+    for (const file of activeFiles) {
         if (typeof file.sourceUrl === 'string' && file.sourceSha256) {
             const directTarget = directCachePath(file)
             const directMeta = directTarget + '.meta.json'
