@@ -407,23 +407,39 @@
           }
         },
         {
-          "id": "generated:villagetrade:0.2.7",
-          "name": "마을거래지원모드 0.2.7",
+          "id": "generated:villagetrade:0.2.8",
+          "name": "마을거래지원모드 0.2.8",
           "type": "FabricMod",
           "artifact": {
-            "size": 91755,
-            "MD5": "324c1060818fc0b23f2f76cc6e34df41",
-            "url": "https://eunwol.duckdns.org/dist-mods/villagetrade-0.2.7.jar"
-          }
+            "size": 114699,
+            "MD5": "153e6fcd038d9d22af807f84a8e8e3bd",
+            "url": "https://eunwol.duckdns.org/dist-mods/villagetrade-0.2.8.jar"
+          },
+          "modId": "villagetrade",
+          "version": "0.2.8"
         },
         {
-          "id": "generated:eunwolcalc:2.2.6",
-          "name": "은월계산모드 2.2.6",
+          "id": "generated:eunwolcalc:2.2.7",
+          "name": "은월계산모드 2.2.7",
           "type": "FabricMod",
           "artifact": {
-            "size": 79499,
-            "MD5": "31d96013eb43e83c68f088b499227892",
-            "url": "https://eunwol.duckdns.org/dist-mods/eunwolcalc-2.2.6.jar"
+            "size": 91840,
+            "MD5": "7abfb3642672e29f219e752ee8f0bfae",
+            "url": "https://eunwol.duckdns.org/dist-mods/eunwolcalc-2.2.7.jar"
+          },
+          "modId": "eunwolcalc",
+          "version": "2.2.7"
+        },
+        {
+          "id": "generated:eunwolcore-summary:1.0.1+26.2",
+          "name": "[은월코어 - 컨테이너 요약] 1.0.1+26.2",
+          "type": "FabricMod",
+          "modId": "eunwolcore-summary",
+          "version": "1.0.1+26.2",
+          "artifact": {
+            "size": 26204,
+            "MD5": "d8e4ec098ec2cebcb329cbad4e907ae5",
+            "url": "https://eunwol.duckdns.org/dist-mods/eunwolcore-summary-1.0.1%2B26.2.jar"
           }
         }
       ]
