@@ -694,39 +694,56 @@ function cleanupDisabledMods(server) {
     try {
         if (!server || !server.rawServer) return
         const disabled = Array.isArray(server.rawServer.disabledModules) ? server.rawServer.disabledModules : []
-        if (disabled.length === 0) return
+        const active = Array.isArray(server.rawServer.modules) ? server.rawServer.modules : []
+        if (disabled.length === 0 && active.length === 0) return
         const fs = require('fs')
         const path = require('path')
         const commonDir = ConfigManager.getCommonDirectory()
         const root = path.join(commonDir, 'mods', 'fabric')
         if (!fs.existsSync(root)) return
-        const names = new Set()
-        for (const mod of disabled) {
-            const artifact = mod && mod.artifact
-            if (!artifact) continue
-            for (const value of [artifact.url, artifact.path]) {
-                if (!value) continue
-                try {
-                    const text = String(value).split('?')[0]
-                    const base = path.basename(decodeURIComponent(text))
-                    if (base.endsWith('.jar')) names.add(base)
-                } catch (_) { /* ignore invalid artifact name */ }
+        const collectNames = (mods) => {
+            const names = new Set()
+            for (const mod of mods) {
+                const artifact = mod && mod.artifact
+                if (!artifact) continue
+                for (const value of [artifact.url, artifact.path]) {
+                    if (!value) continue
+                    try {
+                        const text = String(value).split('?')[0]
+                        const base = path.basename(decodeURIComponent(text))
+                        if (base.endsWith('.jar')) names.add(base)
+                    } catch (_) { /* ignore invalid artifact name */ }
+                }
             }
+            return names
         }
-        if (names.size === 0) return
+        const files = new Map()
         const walk = (dir) => {
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
                 const full = path.join(dir, entry.name)
                 if (entry.isDirectory()) walk(full)
-                else if (entry.isFile() && names.has(entry.name)) {
-                    fs.rmSync(full, { force: true })
-                    loggerLanding.info('[mods] disabled mod removed: ' + entry.name)
-                }
+                else if (entry.isFile()) files.set(entry.name, full)
             }
         }
         walk(root)
+        for (const name of collectNames(disabled)) {
+            const full = files.get(name)
+            if (!full) continue
+            const target = full + '.disabled'
+            if (!fs.existsSync(target)) {
+                fs.renameSync(full, target)
+                loggerLanding.info('[mods] disabled mod deactivated: ' + name)
+            }
+        }
+        for (const name of collectNames(active)) {
+            if (files.has(name)) continue
+            const disabledPath = files.get(name + '.disabled')
+            if (!disabledPath) continue
+            fs.renameSync(disabledPath, disabledPath.slice(0, -'.disabled'.length))
+            loggerLanding.info('[mods] mod reactivated: ' + name)
+        }
     } catch (err) {
-        loggerLanding.warn('[mods] disabled mod cleanup failed: ' + err.message)
+        loggerLanding.warn('[mods] disabled mod sync failed: ' + err.message)
     }
 }
 

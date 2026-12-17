@@ -188,7 +188,7 @@
             const admin = !!(state.me && state.me.isAdmin);
             return `<tr>
                 <td><input type="checkbox" data-toggle-module="${escapeHtml(item.moduleId)}" ${enabled ? 'checked' : ''} ${admin ? '' : 'disabled'} title="배포 상태 변경"></td>
-                <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div>${enabled ? '' : '<div class="sub-note">배포 중지됨</div>'}</td>
+                <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div>${enabled ? '' : '<div class="sub-note">비활성화됨 · 게임 실행 시 로드 안 됨</div>'}</td>
                 <td>${escapeHtml(item.version || '-')}</td>
                 <td>${escapeHtml(source)}</td>
                 <td>${escapeHtml(formatTime(item.updatedAt))}</td>
