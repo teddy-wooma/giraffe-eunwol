@@ -69,6 +69,30 @@ function ensureTables(db) {
         );
         CREATE INDEX IF NOT EXISTS idx_mod_delete_status ON mod_delete_requests(status, requested_at);
         CREATE INDEX IF NOT EXISTS idx_mod_delete_module ON mod_delete_requests(module_id);
+
+        CREATE TABLE IF NOT EXISTS mod_rollback_requests (
+            id TEXT PRIMARY KEY,
+            mod_id TEXT NOT NULL,
+            name TEXT,
+            from_version TEXT,
+            target_version TEXT NOT NULL,
+            target_filename TEXT,
+            target_url TEXT,
+            target_size INTEGER,
+            target_md5 TEXT,
+            reason TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            requested_by_id TEXT,
+            requested_by_name TEXT,
+            requested_at TEXT NOT NULL,
+            reviewed_by_id TEXT,
+            reviewed_by_name TEXT,
+            reviewed_at TEXT,
+            note TEXT,
+            error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_mod_rollback_status ON mod_rollback_requests(status, requested_at);
+        CREATE INDEX IF NOT EXISTS idx_mod_rollback_mod ON mod_rollback_requests(mod_id, target_version);
     `)
 }
 
@@ -317,6 +341,139 @@ function createModDeploy({ db, config, audit }) {
             note: row.note || null,
             error: row.error || null,
             installed: current != null
+        }
+    }
+
+    function jsonRollbackRequest(row, server) {
+        const current = server ? findModule(server, row.mod_id) : null
+        return {
+            id: row.id,
+            modId: row.mod_id,
+            name: row.name,
+            fromVersion: row.from_version,
+            targetVersion: row.target_version,
+            targetFilename: row.target_filename,
+            reason: row.reason,
+            status: row.status,
+            requestedBy: { id: row.requested_by_id, name: row.requested_by_name },
+            requestedAt: row.requested_at,
+            reviewedBy: row.reviewed_by_id ? { id: row.reviewed_by_id, name: row.reviewed_by_name } : null,
+            reviewedAt: row.reviewed_at || null,
+            note: row.note || null,
+            error: row.error || null,
+            currentVersion: moduleVersion(current, row.mod_id)
+        }
+    }
+
+    function scanModJarVersions(modId) {
+        const versions = new Map()
+        let files = []
+        try { files = fs.readdirSync(distModsDir).filter((name) => name.toLowerCase().endsWith('.jar')) } catch (_) { files = [] }
+        for (const filename of files) {
+            const filePath = path.join(distModsDir, filename)
+            try {
+                const buffer = fs.readFileSync(filePath)
+                const meta = readFabricMeta(buffer)
+                if (meta.modId !== modId) continue
+                const stat = fs.statSync(filePath)
+                versions.set(meta.version, {
+                    version: meta.version,
+                    filename,
+                    size: buffer.length,
+                    md5: crypto.createHash('md5').update(buffer).digest('hex'),
+                    fileUpdatedAt: stat.mtime.toISOString(),
+                    url: `${PUBLIC_BASE.replace(/\/+$/, '')}/dist-mods/${encodeURIComponent(filename)}`,
+                    available: true
+                })
+            } catch (_) { /* ignore unrelated/invalid jar */ }
+        }
+        return versions
+    }
+
+    function versionHistory(modId) {
+        const current = readDistribution()
+        const module = findModule(current.server, modId)
+        if (module == null) return { status: 404, payload: { ok: false, error: '배포 중인 모드를 찾을 수 없습니다.' } }
+        const currentVersion = installedVersion(module)
+        const name = installedName(module)
+        const versions = new Map()
+        const get = (version) => {
+            if (!versions.has(version)) {
+                versions.set(version, {
+                    version,
+                    current: version === currentVersion,
+                    available: false,
+                    filename: null,
+                    size: null,
+                    md5: null,
+                    note: null,
+                    committedAt: null,
+                    requestedBy: null,
+                    submissionId: null
+                })
+            }
+            return versions.get(version)
+        }
+
+        const currentEntry = get(currentVersion || '(unknown)')
+        currentEntry.available = module.source === 'custom' || (module.artifact && module.artifact.url && module.artifact.url.includes('/dist-mods/')) || false
+        currentEntry.committedAt = currentEntry.committedAt || moduleUpdatedAt(module, current.mtime)
+
+        const submissions = db.prepare(
+            `SELECT * FROM mod_submissions WHERE mod_id = ? AND status = 'approved' ORDER BY reviewed_at ASC, submitted_at ASC`
+        ).all(modId)
+        for (const row of submissions) {
+            const entry = get(row.version)
+            entry.note = row.note || entry.note
+            entry.committedAt = row.reviewed_at || row.submitted_at || entry.committedAt
+            entry.requestedBy = row.submitted_by_name || entry.requestedBy
+            entry.submissionId = row.id
+            if (row.target_filename) {
+                entry.filename = entry.filename || row.target_filename
+                entry.size = entry.size || Number(row.size)
+                entry.md5 = entry.md5 || row.md5
+                try {
+                    const stat = fs.statSync(path.join(distModsDir, row.target_filename))
+                    entry.available = true
+                    entry.committedAt = entry.committedAt || stat.mtime.toISOString()
+                } catch (_) { /* file missing */ }
+            }
+        }
+
+        for (const [version, file] of scanModJarVersions(modId)) {
+            const entry = get(version)
+            entry.available = true
+            entry.filename = entry.filename || file.filename
+            entry.size = file.size
+            entry.md5 = file.md5
+            entry.url = entry.url || file.url
+            entry.committedAt = entry.committedAt || file.fileUpdatedAt
+        }
+
+        // 현재 배포 중인 파일 정보를 최종적으로 반영한다.
+        if (module.artifact && module.artifact.url && module.artifact.url.includes('/dist-mods/')) {
+            const filename = decodeURIComponent(module.artifact.url.split('/dist-mods/')[1].split('?')[0])
+            const entry = get(currentVersion)
+            entry.filename = entry.filename || filename
+            entry.available = fs.existsSync(path.join(distModsDir, filename))
+            entry.committedAt = entry.committedAt || moduleUpdatedAt(module, current.mtime)
+        }
+
+        const list = Array.from(versions.values())
+            .map((item) => ({
+                ...item,
+                rollbackable: item.available && !item.current && (!currentVersion || compareVersions(item.version, currentVersion) < 0)
+            }))
+            .sort((a, b) => compareVersions(b.version, a.version))
+        return {
+            status: 200,
+            payload: {
+                ok: true,
+                modId,
+                name,
+                currentVersion,
+                versions: list
+            }
         }
     }
 
@@ -675,9 +832,149 @@ function createModDeploy({ db, config, audit }) {
         }
     }
 
+    function requestRollback(me, body) {
+        const modId = String((body && body.modId) || '').trim()
+        const targetVersion = String((body && body.targetVersion) || '').trim()
+        if (!modId || !targetVersion) {
+            return { status: 400, payload: { ok: false, error: 'modId와 targetVersion이 필요합니다.' } }
+        }
+        const history = versionHistory(modId)
+        if (history.status !== 200) return history
+        const currentVersion = history.payload.currentVersion
+        const target = history.payload.versions.find((item) => item.version === targetVersion)
+        if (target == null) return { status: 404, payload: { ok: false, error: '해당 버전의 배포 파일을 찾을 수 없습니다.' } }
+        if (target.current) return { status: 400, payload: { ok: false, error: '현재 버전은 롤백 대상으로 선택할 수 없습니다.' } }
+        if (!target.available) return { status: 409, payload: { ok: false, error: '롤백할 JAR 파일이 남아 있지 않습니다.' } }
+        if (currentVersion && compareVersions(target.version, currentVersion) >= 0) {
+            return { status: 400, payload: { ok: false, error: '현재 버전보다 이전 버전만 롤백할 수 있습니다.' } }
+        }
+        const duplicate = db.prepare(
+            `SELECT id FROM mod_rollback_requests WHERE mod_id = ? AND target_version = ? AND status = 'pending' LIMIT 1`
+        ).get(modId, targetVersion)
+        if (duplicate) {
+            return { status: 409, payload: { ok: false, error: '이미 같은 버전의 롤백 요청이 대기 중입니다.', requestId: duplicate.id } }
+        }
+        const id = `modrollback_${crypto.randomUUID()}`
+        const now = nowIso()
+        db.prepare(`INSERT INTO mod_rollback_requests
+            (id, mod_id, name, from_version, target_version, target_filename, target_url, target_size, target_md5,
+             reason, status, requested_by_id, requested_by_name, requested_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+            .run(
+                id, modId, history.payload.name, currentVersion, target.version, target.filename, target.url,
+                target.size || null, target.md5 || null, String((body && body.reason) || '').trim() || null,
+                me.sub, me.name, now
+            )
+        if (typeof audit === 'function') {
+            audit(me.name, 'mod_rollback_request_create', null, { requestId: id, modId, fromVersion: currentVersion, targetVersion: target.version })
+        }
+        const row = db.prepare('SELECT * FROM mod_rollback_requests WHERE id = ?').get(id)
+        return { status: 201, payload: { ok: true, request: jsonRollbackRequest(row, null) } }
+    }
+
+    function listRollback(me) {
+        const admin = me.isAdmin !== false
+        const rows = admin
+            ? db.prepare('SELECT * FROM mod_rollback_requests ORDER BY requested_at DESC, id DESC').all()
+            : db.prepare('SELECT * FROM mod_rollback_requests WHERE requested_by_id = ? ORDER BY requested_at DESC, id DESC').all(me.sub)
+        let server = null
+        try { server = readDistribution().server } catch (_) { /* ignore */ }
+        const requests = rows.map((row) => jsonRollbackRequest(row, server))
+        return {
+            ok: true,
+            requests,
+            pendingCount: requests.filter((item) => item.status === 'pending').length,
+            canApprove: admin
+        }
+    }
+
+    function rejectRollback(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 거절할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM mod_rollback_requests WHERE id = ?').get(String(id || ''))
+        if (row == null) return { status: 404, payload: { ok: false, error: '롤백 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) {
+            return { status: 409, payload: { ok: false, error: '대기 중인 롤백 요청만 거절할 수 있습니다.' } }
+        }
+        const now = nowIso()
+        db.prepare(`UPDATE mod_rollback_requests
+            SET status = 'rejected', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL
+            WHERE id = ?`).run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+        if (typeof audit === 'function') {
+            audit(me.name, 'mod_rollback_request_reject', null, { requestId: row.id, modId: row.mod_id, targetVersion: row.target_version })
+        }
+        const updated = db.prepare('SELECT * FROM mod_rollback_requests WHERE id = ?').get(row.id)
+        return { status: 200, payload: { ok: true, request: jsonRollbackRequest(updated, null) } }
+    }
+
+    function approveRollback(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 승인할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM mod_rollback_requests WHERE id = ?').get(String(id || ''))
+        if (row == null) return { status: 404, payload: { ok: false, error: '롤백 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) {
+            return { status: 409, payload: { ok: false, error: '대기 중이거나 실패한 요청만 승인할 수 있습니다.' } }
+        }
+        let current
+        try { current = readDistribution() } catch (err) { return { status: 500, payload: { ok: false, error: err.message } } }
+        const module = findModule(current.server, row.mod_id)
+        if (module == null) return { status: 409, payload: { ok: false, error: '현재 배포 중인 모드를 찾을 수 없습니다.' } }
+        if (installedVersion(module) === row.target_version) {
+            return { status: 409, payload: { ok: false, error: '이미 해당 버전으로 배포되어 있습니다.' } }
+        }
+        const targetFilename = String(row.target_filename || '')
+        const targetPath = path.join(distModsDir, targetFilename)
+        if (!targetFilename || !fs.existsSync(targetPath)) {
+            return { status: 409, payload: { ok: false, error: '롤백 대상 JAR 파일을 찾을 수 없습니다.' } }
+        }
+        try {
+            const buffer = fs.readFileSync(targetPath)
+            const meta = readFabricMeta(buffer)
+            if (meta.modId !== row.mod_id || meta.version !== row.target_version) {
+                return { status: 409, payload: { ok: false, error: '롤백 대상 JAR의 메타데이터가 요청과 일치하지 않습니다.' } }
+            }
+            const now = nowIso()
+            const targetUrl = `${PUBLIC_BASE.replace(/\/+$/, '')}/dist-mods/${encodeURIComponent(targetFilename)}`
+            const nextModule = {
+                ...module,
+                id: `generated:${row.mod_id}:${meta.version}`,
+                name: `${meta.name || row.name || row.mod_id} ${meta.version}`,
+                type: 'FabricMod',
+                modId: row.mod_id,
+                version: meta.version,
+                updatedAt: now,
+                artifact: {
+                    size: buffer.length,
+                    MD5: crypto.createHash('md5').update(buffer).digest('hex'),
+                    url: targetUrl
+                }
+            }
+            const index = current.server.modules.indexOf(module)
+            current.server.modules[index] = nextModule
+            const stamp = now.replace(/[-:TZ.]/g, '').slice(0, 14)
+            fs.copyFileSync(distributionPath, `${distributionPath}.bak-${stamp}`)
+            const tempPath = `${distributionPath}.tmp-${process.pid}-${Date.now()}`
+            fs.writeFileSync(tempPath, JSON.stringify(current.distribution, null, 2) + '\n', 'utf8')
+            fs.renameSync(tempPath, distributionPath)
+            db.prepare(`UPDATE mod_rollback_requests
+                SET status = 'approved', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL
+                WHERE id = ?`).run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            if (typeof audit === 'function') {
+                audit(me.name, 'mod_rollback_request_approve', null, { requestId: row.id, modId: row.mod_id, fromVersion: row.from_version, targetVersion: row.target_version })
+            }
+            const updated = db.prepare('SELECT * FROM mod_rollback_requests WHERE id = ?').get(row.id)
+            return { status: 200, payload: { ok: true, request: jsonRollbackRequest(updated, current.server), module: nextModule } }
+        } catch (err) {
+            const now = nowIso()
+            db.prepare(`UPDATE mod_rollback_requests
+                SET status = 'failed', error = ?, reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?
+                WHERE id = ?`).run(String(err.message || err), me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            return { status: 500, payload: { ok: false, error: '롤백에 실패했습니다: ' + String(err.message || err) } }
+        }
+    }
+
     return {
-        list, upload, approve, reject, installed,
-        requestDelete, listDelete, approveDelete, rejectDelete
+        list, upload, approve, reject, installed, versionHistory,
+        requestDelete, listDelete, approveDelete, rejectDelete,
+        requestRollback, listRollback, approveRollback, rejectRollback
     }
 }
 
@@ -751,7 +1048,25 @@ function adminDeleteReject(ctx) {
     return service.rejectDelete({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
 }
 
+function adminRollbackList(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    return { status: 200, payload: service.listRollback({ sub: 'discord', name: 'discord', isAdmin: true }) }
+}
+
+function adminRollbackApprove(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.approveRollback({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
+function adminRollbackReject(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.rejectRollback({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
 module.exports = {
     createModDeploy, adminList, adminApprove, adminReject,
-    adminDeleteList, adminDeleteApprove, adminDeleteReject
+    adminDeleteList, adminDeleteApprove, adminDeleteReject,
+    adminRollbackList, adminRollbackApprove, adminRollbackReject
 }

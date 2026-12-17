@@ -94,6 +94,21 @@ class Backend {
         })
     }
 
+    async listModRollbackRequests() {
+        const res = await this.request('GET', '/v1/admin/mod-rollback-requests')
+        if (res.status !== 200 || res.body == null) {
+            throw new Error(`mod rollback requests 조회 실패 (${res.status})`)
+        }
+        return res.body.requests || []
+    }
+
+    async decideModRollback(id, action, note, actor) {
+        return this.request('POST', `/v1/admin/mod-rollback-requests/${encodeURIComponent(id)}/${action}`, {
+            note: note || null,
+            actor: actor || 'discord'
+        })
+    }
+
     async overview() {
         const res = await this.request('GET', '/v1/admin/overview')
         return res.body

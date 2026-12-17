@@ -47,6 +47,22 @@ POST /api/mod-deploy/delete-requests/{id}/approve
 POST /api/mod-deploy/delete-requests/{id}/reject
 ```
 
+## 버전 내역 · 롤백
+
+`/mods`의 현재 배포 모드 목록에서 **버전 내역**을 열면 해당 모드의 이전 JAR와 승인 기록을 합쳐
+버전·수정 내용·커밋/배포일을 보여줍니다. 수정 내용은 승인 요청 메모를 사용하고, 기록이 없으면 `-`로 표시합니다.
+
+개발자·관리자는 현재 버전보다 이전인 사용 가능한 버전을 선택해 롤백 요청을 보낼 수 있습니다.
+관리자 승인 시 배포 인덱스의 버전이 선택한 버전으로 바뀌고, 기존 JAR는 삭제하지 않습니다.
+
+```text
+GET  /api/mod-deploy/versions?modId=...
+GET  /api/mod-deploy/rollback-requests
+POST /api/mod-deploy/rollback-requests
+POST /api/mod-deploy/rollback-requests/{id}/approve
+POST /api/mod-deploy/rollback-requests/{id}/reject
+```
+
 ## 디스코드 알림
 
 승인 요청이 생기면 봇이 `MOD_APPROVAL_CHANNEL_ID`(기본 `1569637541039181905`)에

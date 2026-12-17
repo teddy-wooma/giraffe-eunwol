@@ -53,31 +53,6 @@
     </div>
 
     <div id="modsContent" style="display:none">
-        <section class="panel active" style="margin-bottom:18px">
-            <div class="mods-head">
-                <h2>현재 배포 모드</h2>
-                <span id="installedSummary" class="muted"></span>
-            </div>
-            <p class="mods-note">
-                현재 원격 배포 인덱스에 적용 중인 Fabric 모드입니다. 마지막 업데이트는 배포 파일 또는 배포 인덱스 기준입니다.
-                개발자·관리자는 모드별로 삭제 요청을 보낼 수 있고, 삭제는 관리자 승인 후 반영됩니다.
-            </p>
-            <table class="mods-table">
-                <thead>
-                <tr>
-                    <th>모드</th>
-                    <th>버전</th>
-                    <th>소스</th>
-                    <th>마지막 업데이트</th>
-                    <th>삭제 요청</th>
-                </tr>
-                </thead>
-                <tbody id="installedBody">
-                <tr><td colspan="5" class="empty">불러오는 중…</td></tr>
-                </tbody>
-            </table>
-        </section>
-
         <section class="panel active">
             <div class="mods-head">
                 <h2>모드 파일 업로드</h2>
@@ -145,6 +120,77 @@
                 </tbody>
             </table>
         </section>
+
+        <section class="panel active" style="margin-top:18px">
+            <div class="mods-head">
+                <h2>롤백 요청 목록</h2>
+                <span class="muted">승인 시 배포 버전이 선택한 이전 버전으로 변경됩니다</span>
+            </div>
+            <table class="mods-table">
+                <thead>
+                <tr>
+                    <th>모드</th>
+                    <th>변경</th>
+                    <th>요청자</th>
+                    <th>요청 시각</th>
+                    <th>사유</th>
+                    <th>상태</th>
+                    <th>처리</th>
+                </tr>
+                </thead>
+                <tbody id="rollbackBody">
+                <tr><td colspan="7" class="empty">불러오는 중…</td></tr>
+                </tbody>
+            </table>
+        </section>
+        <section class="panel active" id="historySection" style="display:none;margin-bottom:18px">
+            <div class="mods-head">
+                <h2 id="historyTitle">버전 내역</h2>
+                <button id="historyClose" class="ghost">닫기</button>
+            </div>
+            <p class="mods-note" id="historySummary"></p>
+            <table class="mods-table">
+                <thead>
+                <tr>
+                    <th>버전</th>
+                    <th>구분</th>
+                    <th>수정 내용</th>
+                    <th>커밋/배포일</th>
+                    <th>파일</th>
+                    <th>작업</th>
+                </tr>
+                </thead>
+                <tbody id="historyBody">
+                <tr><td colspan="6" class="empty">버전 내역을 불러오는 중…</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="panel active" style="margin-bottom:18px">
+            <div class="mods-head">
+                <h2>현재 배포 모드</h2>
+                <span id="installedSummary" class="muted"></span>
+            </div>
+            <p class="mods-note">
+                현재 원격 배포 인덱스에 적용 중인 Fabric 모드입니다. 마지막 업데이트는 배포 파일 또는 배포 인덱스 기준입니다.
+                개발자·관리자는 모드별로 삭제 요청을 보낼 수 있고, 삭제는 관리자 승인 후 반영됩니다.
+            </p>
+            <table class="mods-table">
+                <thead>
+                <tr>
+                    <th>모드</th>
+                    <th>버전</th>
+                    <th>소스</th>
+                    <th>마지막 업데이트</th>
+                    <th>작업</th>
+                </tr>
+                </thead>
+                <tbody id="installedBody">
+                <tr><td colspan="5" class="empty">불러오는 중…</td></tr>
+                </tbody>
+            </table>
+        </section>
+
     </div>
 </main>
 

@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [] };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -49,7 +49,8 @@
     function updatePendingSummary() {
         const uploadPending = state.submissions.filter((item) => item.status === 'pending').length;
         const deletePending = state.deleteRequests.filter((item) => item.status === 'pending').length;
-        const total = uploadPending + deletePending;
+        const rollbackPending = state.rollbackRequests.filter((item) => item.status === 'pending').length;
+        const total = uploadPending + deletePending + rollbackPending;
         $('pendingSummary').textContent = total > 0 ? `승인 대기 ${total}개` : '';
     }
 
@@ -136,7 +137,8 @@
     }
 
     function loadAll() {
-        return loadDeleteRequests()
+        return loadRollbackRequests()
+            .then(() => loadDeleteRequests())
             .then(() => loadInstalled())
             .then(() => loadSubmissions());
     }
@@ -156,9 +158,13 @@
         );
         body.innerHTML = state.installed.map((item) => {
             const pending = pendingDelete.get(item.moduleId);
-            const action = pending
+            const deleteAction = pending
                 ? '<span class="state pending">삭제 요청 대기</span>'
                 : `<button class="action danger" data-delete-module="${escapeHtml(item.moduleId)}">삭제 요청</button>`;
+            const action = `<div class="sub-actions">
+                <button class="action" data-history-module="${escapeHtml(item.modId)}">버전 내역</button>
+                ${deleteAction}
+            </div>`;
             const source = item.source === 'custom' ? '커스텀' : '외부';
             return `<tr>
                 <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
@@ -184,6 +190,11 @@
                     window.alert('삭제 요청 실패: ' + err.message);
                     await loadAll();
                 }
+            });
+        });
+        body.querySelectorAll('[data-history-module]').forEach((button) => {
+            button.addEventListener('click', () => {
+                loadVersions(button.dataset.historyModule);
             });
         });
     }
@@ -269,6 +280,143 @@
             renderDeleteRequests(data);
         } catch (err) {
             $('deleteBody').innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    async function loadVersions(modId) {
+        $('historySection').style.display = 'block';
+        $('historyTitle').textContent = `버전 내역 · ${modId}`;
+        $('historySummary').textContent = '불러오는 중…';
+        $('historyBody').innerHTML = '<tr><td colspan="6" class="empty">불러오는 중…</td></tr>';
+        try {
+            const data = await api('/api/mod-deploy/versions?modId=' + encodeURIComponent(modId));
+            renderVersions(data);
+        } catch (err) {
+            $('historySummary').textContent = '';
+            $('historyBody').innerHTML = `<tr><td colspan="6" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    function renderVersions(data) {
+        state.history = data;
+        $('historySection').style.display = 'block';
+        $('historyTitle').textContent = `버전 내역 · ${data.name || data.modId}`;
+        $('historySummary').textContent = `현재 ${data.currentVersion || '-'} · 총 ${(data.versions || []).length}개 버전`;
+        const body = $('historyBody');
+        if (!data.versions || data.versions.length === 0) {
+            body.innerHTML = '<tr><td colspan="6" class="empty">버전 내역이 없습니다.</td></tr>';
+            return;
+        }
+        body.innerHTML = data.versions.map((item) => {
+            let action = '';
+            if (item.current) action = '<span class="muted">현재 버전</span>';
+            else if (!item.available) action = '<span class="muted">파일 없음</span>';
+            else if (!item.rollbackable) action = '<span class="muted">이후 버전</span>';
+            else action = `<button class="action" data-rollback-mod="${escapeHtml(data.modId)}" data-rollback-version="${escapeHtml(item.version)}">롤백 요청</button>`;
+            return `<tr>
+                <td>${escapeHtml(item.version)}</td>
+                <td>${item.current ? '<span class="state approved">현재</span>' : '이전'}</td>
+                <td>${escapeHtml(item.note || '-')}</td>
+                <td>${escapeHtml(formatTime(item.committedAt))}</td>
+                <td>${escapeHtml(item.filename || '-')}</td>
+                <td>${action}</td>
+            </tr>`;
+        }).join('');
+        body.querySelectorAll('[data-rollback-version]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const reason = window.prompt('롤백 요청 사유 (선택)', '');
+                if (reason == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/rollback-requests', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            modId: button.dataset.rollbackMod,
+                            targetVersion: button.dataset.rollbackVersion,
+                            reason
+                        })
+                    });
+                    await loadAll();
+                    await loadVersions(button.dataset.rollbackMod);
+                } catch (err) {
+                    window.alert('롤백 요청 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    function renderRollbackRequests(data) {
+        state.rollbackRequests = data.requests || [];
+        updatePendingSummary();
+        const body = $('rollbackBody');
+        if (state.rollbackRequests.length === 0) {
+            body.innerHTML = '<tr><td colspan="7" class="empty">롤백 요청이 없습니다.</td></tr>';
+            return;
+        }
+        const admin = !!(state.me && state.me.isAdmin);
+        body.innerHTML = state.rollbackRequests.map((item) => {
+            let actions = '';
+            if (admin && ['pending', 'failed'].includes(item.status)) {
+                actions = `<div class="sub-actions">
+                    <button class="action primary" data-approve-rollback="${escapeHtml(item.id)}">승인</button>
+                    <button class="action danger" data-reject-rollback="${escapeHtml(item.id)}">거절</button>
+                </div>`;
+            } else {
+                actions = '<span class="muted">-</span>';
+            }
+            return `<tr>
+                <td>${escapeHtml(item.name || item.modId)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
+                <td>${escapeHtml(item.fromVersion || '-')} → ${escapeHtml(item.targetVersion || '-')}</td>
+                <td>${escapeHtml(item.requestedBy && item.requestedBy.name ? item.requestedBy.name : '-')}</td>
+                <td>${escapeHtml(formatTime(item.requestedAt))}</td>
+                <td>${escapeHtml(item.reason || '-')}</td>
+                <td><span class="state ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>${item.error ? `<div class="sub-note">${escapeHtml(item.error)}</div>` : ''}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join('');
+
+        body.querySelectorAll('[data-approve-rollback]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('승인 메모 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/rollback-requests/' + encodeURIComponent(button.dataset.approveRollback) + '/approve', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadAll();
+                    if (state.history && state.history.modId) await loadVersions(state.history.modId);
+                } catch (err) {
+                    window.alert('롤백 승인 실패: ' + err.message);
+                    await loadAll();
+                }
+            });
+        });
+        body.querySelectorAll('[data-reject-rollback]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('거절 사유 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/rollback-requests/' + encodeURIComponent(button.dataset.rejectRollback) + '/reject', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('롤백 거절 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    async function loadRollbackRequests() {
+        try {
+            const data = await api('/api/mod-deploy/rollback-requests');
+            renderRollbackRequests(data);
+        } catch (err) {
+            $('rollbackBody').innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -359,6 +507,9 @@
     });
     $('uploadBtn').addEventListener('click', upload);
     $('refreshBtn').addEventListener('click', loadAll);
+    $('historyClose').addEventListener('click', () => {
+        $('historySection').style.display = 'none';
+    });
     $('logoutBtn').addEventListener('click', async () => {
         await fetch('/auth/logout', { method: 'POST' });
         window.location.href = '/auth/discord';
