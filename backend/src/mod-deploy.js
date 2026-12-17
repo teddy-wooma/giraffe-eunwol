@@ -651,7 +651,9 @@ function createModDeploy({ db, config, audit }) {
         }
         try {
             current.server.modules = current.server.modules.filter((item) => item !== module)
-            fs.copyFileSync(distributionPath, `${distributionPath}.bak-${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}`)
+            const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+            const backupPath = `${distributionPath}.bak-${stamp}`
+            fs.copyFileSync(distributionPath, backupPath)
             const tempPath = `${distributionPath}.tmp-${process.pid}-${Date.now()}`
             fs.writeFileSync(tempPath, JSON.stringify(current.distribution, null, 2) + '\n', 'utf8')
             fs.renameSync(tempPath, distributionPath)
@@ -660,7 +662,7 @@ function createModDeploy({ db, config, audit }) {
                 SET status = 'approved', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL
                 WHERE id = ?`).run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
             if (typeof audit === 'function') {
-                audit(me.name, 'mod_delete_request_approve', null, { requestId: row.id, moduleId: row.module_id, backupPath: `${distributionPath}.bak` })
+                audit(me.name, 'mod_delete_request_approve', null, { requestId: row.id, moduleId: row.module_id, backupPath })
             }
             const updated = db.prepare('SELECT * FROM mod_delete_requests WHERE id = ?').get(row.id)
             return { status: 200, payload: { ok: true, request: jsonDeleteRequest(updated, current.server) } }
