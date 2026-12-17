@@ -1140,6 +1140,12 @@ function apiReports(limit = 100) {
                 sendJson(res, result.status, result.payload)
                 return true
             }
+            if (p === '/api/mod-deploy/secure-update' && req.method === 'POST') {
+                const body = await readBody(req, 40 * 1024 * 1024)
+                const result = modDeploy.secureUpdate(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
             if (p === '/api/mod-deploy/installed' && req.method === 'GET') {
                 try {
                     sendJson(res, 200, modDeploy.installed())

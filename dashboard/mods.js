@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false, updateTarget: '' };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false, updateTarget: '', secureTarget: '', secureUploading: false };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -208,6 +208,7 @@
             });
         });
         renderUpdateTargets();
+        renderSecureTargets();
     }
 
     async function loadInstalled() {
@@ -512,6 +513,71 @@
         updateUploadState();
     }
 
+    function updateSecureState() {
+        const file = $('secureFile').files && $('secureFile').files[0];
+        const description = $('secureDescription').value.trim();
+        $('secureUploadBtn').disabled = !file || !state.secureTarget || !description || state.secureUploading;
+    }
+
+    function renderSecureTargets() {
+        const section = $('secureUpdateSection');
+        if (!(state.me && state.me.isAdmin)) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = 'block';
+        const secure = state.installed.filter((item) => item.secure);
+        if (!secure.some((item) => item.moduleId.replace(/^secure:/, '') === state.secureTarget)) {
+            state.secureTarget = '';
+        }
+        $('secureTarget').innerHTML = '<option value="">보안 모드를 선택하세요</option>' + secure.map((item) => {
+            const id = item.moduleId.replace(/^secure:/, '');
+            return `<option value="${escapeHtml(id)}">${escapeHtml(item.name)} (${escapeHtml(item.version || '-')}) · ${escapeHtml(item.modId)}</option>`;
+        }).join('');
+        $('secureTarget').value = state.secureTarget;
+        updateSecureState();
+    }
+
+    async function uploadSecure() {
+        const file = $('secureFile').files && $('secureFile').files[0];
+        const secureId = $('secureTarget').value;
+        const description = $('secureDescription').value.trim();
+        if (!secureId || !file) {
+            window.alert('보안 모드와 JAR 파일을 선택해 주세요.');
+            return;
+        }
+        if (!description) {
+            window.alert('업데이트 내용을 입력해 주세요.');
+            return;
+        }
+        if (!file.name.toLowerCase().endsWith('.jar')) {
+            window.alert('JAR 파일만 업로드할 수 있습니다.');
+            return;
+        }
+        state.secureUploading = true;
+        updateSecureState();
+        $('secureUploadStatus').textContent = '보안 모드 업데이트 중…';
+        try {
+            const contentBase64 = await readFileBase64(file);
+            const data = await api('/api/mod-deploy/secure-update', {
+                method: 'POST',
+                body: JSON.stringify({ secureId, filename: file.name, contentBase64, description })
+            });
+            $('secureUploadStatus').textContent = `보안 모드 업데이트 완료: ${data.name || secureId} ${data.version || ''}`;
+            $('secureFile').value = '';
+            $('secureFileName').textContent = '선택한 보안 모드 JAR 없음';
+            $('secureDescription').value = '';
+            state.secureTarget = '';
+            state.secureUploading = false;
+            await loadAll();
+            renderSecureTargets();
+        } catch (err) {
+            $('secureUploadStatus').textContent = '보안 모드 업데이트 실패: ' + err.message;
+            state.secureUploading = false;
+            updateSecureState();
+        }
+    }
+
     async function upload() {
         const input = $('modFile');
         const file = input.files && input.files[0];
@@ -602,6 +668,17 @@
         });
     });
     $('updateTargetSearch').addEventListener('input', renderUpdateTargets);
+    $('secureTarget').addEventListener('change', () => {
+        state.secureTarget = $('secureTarget').value;
+        updateSecureState();
+    });
+    $('secureFile').addEventListener('change', () => {
+        const file = $('secureFile').files && $('secureFile').files[0];
+        $('secureFileName').textContent = file ? `${file.name} (${Math.ceil(file.size / 1024)} KB)` : '선택한 보안 모드 JAR 없음';
+        updateSecureState();
+    });
+    $('secureDescription').addEventListener('input', updateSecureState);
+    $('secureUploadBtn').addEventListener('click', uploadSecure);
     $('uploadBtn').addEventListener('click', upload);
     $('refreshBtn').addEventListener('click', loadAll);
     $('historyClose').addEventListener('click', () => {

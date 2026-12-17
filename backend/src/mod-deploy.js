@@ -114,6 +114,20 @@ function ensureTables(db) {
         );
         CREATE INDEX IF NOT EXISTS idx_mod_rollback_status ON mod_rollback_requests(status, requested_at);
         CREATE INDEX IF NOT EXISTS idx_mod_rollback_mod ON mod_rollback_requests(mod_id, target_version);
+
+        CREATE TABLE IF NOT EXISTS secure_mod_updates (
+            id TEXT PRIMARY KEY,
+            secure_id TEXT NOT NULL,
+            name TEXT,
+            version TEXT,
+            previous_version TEXT,
+            description TEXT,
+            filename TEXT,
+            updated_by_id TEXT,
+            updated_by_name TEXT,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_secure_mod_updates_id ON secure_mod_updates(secure_id, updated_at);
     `)
     // 기존 DB에 새 컬럼을 추가한다.
     for (const [column, type] of [['mode', 'TEXT'], ['description', 'TEXT'], ['jar_mod_id', 'TEXT']]) {
@@ -362,12 +376,123 @@ function createModDeploy({ db, config, audit }) {
                     secure: true,
                     deletable: false,
                     url: null,
-                    updatedAt
+                    updatedAt: file.updatedAt || updatedAt
                 }
             })
         } catch (err) {
             console.error('[mod-deploy] 보안 모드 manifest 읽기 실패:', err.message)
             return []
+        }
+    }
+
+    function secureEncrypt(plain, key) {
+        const nonce = crypto.randomBytes(12)
+        const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce)
+        const encrypted = Buffer.concat([cipher.update(plain), cipher.final()])
+        return Buffer.concat([Buffer.from('EUNWOLM1', 'ascii'), nonce, cipher.getAuthTag(), encrypted])
+    }
+
+    function secureUpdate(me, body) {
+        if (me.isAdmin === false) {
+            return { status: 403, payload: { ok: false, error: '관리자만 보안 모드를 업데이트할 수 있습니다.' } }
+        }
+        const secureId = String((body && body.secureId) || '').trim()
+        const filename = String((body && body.filename) || '').trim()
+        const description = String((body && body.description) || '').trim()
+        const contentBase64 = String((body && body.contentBase64) || '').trim()
+        if (!secureId || !filename.toLowerCase().endsWith('.jar') || !contentBase64) {
+            return { status: 400, payload: { ok: false, error: '보안 모드, JAR 파일, 파일 내용이 필요합니다.' } }
+        }
+        if (!description) return { status: 400, payload: { ok: false, error: '보안 모드 업데이트 내용을 입력해야 합니다.' } }
+        if (description.length > 2000) return { status: 400, payload: { ok: false, error: '입력 내용은 2000자 이하로 작성해 주세요.' } }
+        const key = Buffer.from(String(config.secureModsKey || '').trim(), 'base64')
+        if (key.length !== 32) return { status: 500, payload: { ok: false, error: '보안 모드 키가 설정되지 않았습니다.' } }
+
+        let buffer
+        try {
+            buffer = Buffer.from(contentBase64, 'base64')
+        } catch (_) {
+            return { status: 400, payload: { ok: false, error: '파일 인코딩이 올바르지 않습니다.' } }
+        }
+        if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+            return { status: 400, payload: { ok: false, error: '파일 크기가 올바르지 않습니다.' } }
+        }
+        let meta
+        try { meta = readFabricMeta(buffer) } catch (err) { return { status: 400, payload: { ok: false, error: err.message } } }
+
+        const secureDir = path.dirname(secureManifestPath)
+        const manifestPath = secureManifestPath
+        const signaturePath = path.join(secureDir, 'manifest.sig')
+        let manifest
+        try {
+            manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: '보안 모드 manifest를 읽을 수 없습니다: ' + err.message } }
+        }
+        const target = (manifest.files || []).find((item) => item.id === secureId)
+        if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
+        const previousVersion = secureVersion(target.jar || target.file)
+        if (previousVersion && compareVersions(meta.version, previousVersion) <= 0) {
+            return { status: 409, payload: { ok: false, error: `새 버전(${meta.version})이 현재 보안 모드 버전(${previousVersion})보다 높아야 합니다.` } }
+        }
+
+        try {
+            const safeName = path.basename(filename).replace(/[^A-Za-z0-9._+가-힣-]+/g, '_')
+            let encName = safeName.replace(/\.jar$/i, '.jar.enc')
+            if (fs.existsSync(path.join(secureDir, encName))) {
+                encName = safeName.replace(/\.jar$/i, `-${Date.now()}.jar.enc`)
+            }
+            const payload = secureEncrypt(buffer, key)
+            const targetPath = path.join(secureDir, encName)
+            fs.writeFileSync(targetPath, payload)
+            const now = nowIso()
+            const entry = {
+                ...target,
+                jar: safeName,
+                file: encName,
+                sha256: crypto.createHash('sha256').update(payload).digest('hex'),
+                size: payload.length,
+                plainSize: buffer.length,
+                updatedAt: now
+            }
+            delete entry.sourceUrl
+            delete entry.sourceSha256
+            delete entry.sourceSize
+            const index = manifest.files.indexOf(target)
+            manifest.files[index] = entry
+            manifest.generatedAt = now
+            manifest.files.sort((a, b) => String(a.id).localeCompare(String(b.id)))
+            const text = JSON.stringify(manifest, null, 2)
+            const stamp = now.replace(/[-:TZ.]/g, '').slice(0, 14)
+            fs.copyFileSync(manifestPath, `${manifestPath}.bak-${stamp}`)
+            if (fs.existsSync(signaturePath)) fs.copyFileSync(signaturePath, `${signaturePath}.bak-${stamp}`)
+            fs.writeFileSync(`${manifestPath}.tmp`, text)
+            fs.renameSync(`${manifestPath}.tmp`, manifestPath)
+            const signature = crypto.createHmac('sha256', key).update(text).digest('hex')
+            fs.writeFileSync(`${signaturePath}.tmp`, signature)
+            fs.renameSync(`${signaturePath}.tmp`, signaturePath)
+
+            const id = `secureupd_${crypto.randomUUID()}`
+            db.prepare(`INSERT INTO secure_mod_updates
+                (id, secure_id, name, version, previous_version, description, filename, updated_by_id, updated_by_name, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(id, secureId, meta.name || secureId, meta.version, previousVersion, description, encName, me.sub, me.name, now)
+            if (typeof audit === 'function') {
+                audit(me.name, 'secure_mod_update', null, { secureId, version: meta.version, previousVersion, filename: encName, description })
+            }
+            return {
+                status: 200,
+                payload: {
+                    ok: true,
+                    secureId,
+                    name: meta.name || secureId,
+                    version: meta.version,
+                    previousVersion,
+                    file: encName
+                }
+            }
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: '보안 모드 업데이트에 실패했습니다: ' + String(err.message || err) } }
         }
     }
 
@@ -1104,7 +1229,8 @@ function createModDeploy({ db, config, audit }) {
     return {
         list, upload, approve, reject, installed, versionHistory,
         requestDelete, listDelete, approveDelete, rejectDelete,
-        requestRollback, listRollback, approveRollback, rejectRollback
+        requestRollback, listRollback, approveRollback, rejectRollback,
+        secureUpdate
     }
 }
 

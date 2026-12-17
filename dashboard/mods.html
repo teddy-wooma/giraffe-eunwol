@@ -32,6 +32,9 @@
         .target-option strong { display: block; font-size: 13px; }
         .target-option small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; word-break: break-all; }
         .update-target-selected { margin-top: 8px; font-size: 12px; color: var(--muted); }
+        .secure-target { width: 100%; box-sizing: border-box; margin-top: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 9px 10px; font: inherit; font-size: 13px; }
+        .secure-target:focus { outline: none; border-color: var(--accent); }
+        .secure-file-name { color: var(--muted); font-size: 12px; margin-top: 6px; }
         @media (max-width: 700px) { .update-target-list { grid-template-columns: 1fr; } }
         .state { font-size: 12px; font-weight: 700; }
         .state.pending { color: var(--amber); }
@@ -102,6 +105,27 @@
             <div class="mods-form-row">
                 <span id="uploadStatus" class="status"></span>
             </div>
+        </section>
+
+        <section class="panel active" id="secureUpdateSection" style="display:none;margin-top:18px">
+            <div class="mods-head">
+                <h2>보안 모드 업데이트</h2>
+                <span class="muted">관리자 전용 · 즉시 반영</span>
+            </div>
+            <p class="mods-note">
+                보안 모드 manifest의 특정 모드를 새 JAR로 교체합니다. 관리자만 사용할 수 있으며, 업로드 즉시 암호화·서명되어 반영됩니다.
+            </p>
+            <select id="secureTarget" class="secure-target"></select>
+            <div class="dropzone" style="margin-top:10px">
+                <div>
+                    <input id="secureFile" type="file" accept=".jar,application/java-archive">
+                    <p id="secureFileName" class="secure-file-name">선택한 보안 모드 JAR 없음</p>
+                </div>
+                <button id="secureUploadBtn" class="action primary" disabled>보안 모드 업데이트</button>
+            </div>
+            <textarea id="secureDescription" class="upload-desc" maxlength="2000" placeholder="보안 모드에서 수정된 내용을 작성해 주세요."></textarea>
+            <div class="upload-desc-label">업데이트 내용을 입력해야 합니다.</div>
+            <div class="mods-form-row"><span id="secureUploadStatus" class="status"></span></div>
         </section>
 
         <section class="panel active" style="margin-top:18px">
