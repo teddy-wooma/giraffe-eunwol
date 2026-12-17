@@ -16,6 +16,24 @@ const zlib = require('node:zlib')
 
 const PUBLIC_BASE = process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org'
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+const SECURE_NAMES = {
+    'actionbar': '은월코어 액션바',
+    'chat': '은월코어 채팅',
+    'container-summary': '은월코어 컨테이너 요약',
+    'core': '은월코어 코어',
+    'emotecraft': 'Emotecraft',
+    'giraffe-assets': 'Giraffe Assets',
+    'giraffe-clientinfo': 'Giraffe ClientInfo',
+    'loreextractor': '은월코어 로어 추출기',
+    'mcef-modern': 'MCEF Modern',
+    'minimap-icons': '은월코어 미니맵 아이콘',
+    'player-animation-library': 'Player Animation Library',
+    'probe': '은월코어 프로브',
+    'quitefishing': 'QuiteFishing',
+    'telemetry': '은월코어 텔레메트리',
+    'timer': '은월코어 타이머',
+    'trigger': '은월코어 트리거'
+}
 
 function nowIso() {
     return new Date().toISOString()
@@ -34,6 +52,8 @@ function ensureTables(db) {
             sha256 TEXT NOT NULL,
             md5 TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending',
+            mode TEXT,
+            description TEXT,
             action TEXT,
             target_filename TEXT,
             target_url TEXT,
@@ -94,6 +114,12 @@ function ensureTables(db) {
         CREATE INDEX IF NOT EXISTS idx_mod_rollback_status ON mod_rollback_requests(status, requested_at);
         CREATE INDEX IF NOT EXISTS idx_mod_rollback_mod ON mod_rollback_requests(mod_id, target_version);
     `)
+    // 기존 DB에 새 컬럼을 추가한다.
+    for (const [column, type] of [['mode', 'TEXT'], ['description', 'TEXT']]) {
+        try {
+            db.exec(`ALTER TABLE mod_submissions ADD COLUMN ${column} ${type}`)
+        } catch (_) { /* already exists */ }
+    }
 }
 
 function safePart(value) {
@@ -206,6 +232,7 @@ function createModDeploy({ db, config, audit }) {
     const distributionPath = config.launcherDistributionPath || '/var/www/eunwol/launcher/distribution.json'
     const distModsDir = config.distModsDir || '/var/www/eunwol/dist-mods'
     const uploadDir = config.modUploadDir || '/var/lib/eunwol/mod-uploads'
+    const secureManifestPath = config.secureModsManifestPath || '/var/www/eunwol/secure-mods/manifest.json'
     fs.mkdirSync(uploadDir, { recursive: true })
 
     function readDistribution() {
@@ -300,8 +327,45 @@ function createModDeploy({ db, config, audit }) {
             version: installedVersion(module),
             type: module.type || 'FabricMod',
             source: url.includes('/dist-mods/') ? 'custom' : 'external',
+            secure: false,
+            deletable: true,
             url,
             updatedAt: moduleUpdatedAt(module, distributionMtime)
+        }
+    }
+
+    function secureVersion(jar) {
+        const base = String(jar || '').replace(/\.jar$/i, '').replace(/\.enc$/i, '').replace(/-[0-9a-f]{10,}$/i, '')
+        const match = base.match(/-(\d+\.\d+(?:\.\d+)*(?:[+.-][A-Za-z0-9._-]+)*)$/)
+        return match ? match[1] : base
+    }
+
+    function secureModules() {
+        try {
+            const manifest = JSON.parse(fs.readFileSync(secureManifestPath, 'utf8'))
+            const files = Array.isArray(manifest.files) ? manifest.files : []
+            const fallbackDate = fs.statSync(secureManifestPath).mtime.toISOString()
+            const updatedAt = manifest.generatedAt || fallbackDate
+            return files.map((file) => {
+                const id = String(file.id || file.file || file.jar || 'secure')
+                const version = secureVersion(file.jar || file.file)
+                return {
+                    moduleId: `secure:${id}`,
+                    modId: `secure:${id}`,
+                    name: SECURE_NAMES[id] || id,
+                    fullName: `${SECURE_NAMES[id] || id} ${version}`,
+                    version,
+                    type: 'FabricMod',
+                    source: 'secure',
+                    secure: true,
+                    deletable: false,
+                    url: null,
+                    updatedAt
+                }
+            })
+        } catch (err) {
+            console.error('[mod-deploy] 보안 모드 manifest 읽기 실패:', err.message)
+            return []
         }
     }
 
@@ -315,11 +379,14 @@ function createModDeploy({ db, config, audit }) {
         const modules = current.server.modules
             .filter((module) => module && module.type === 'FabricMod')
             .map((module) => installedModuleView(module, current.mtime))
-            .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+        const secure = secureModules()
+        const all = [...modules, ...secure].sort((a, b) => a.name.localeCompare(b.name, 'ko'))
         return {
             ok: true,
-            mods: modules,
-            total: modules.length,
+            mods: all,
+            total: all.length,
+            distributionCount: modules.length,
+            secureCount: secure.length,
             updatedAt: current.mtime
         }
     }
@@ -407,6 +474,7 @@ function createModDeploy({ db, config, audit }) {
                     size: null,
                     md5: null,
                     note: null,
+                    description: null,
                     committedAt: null,
                     requestedBy: null,
                     submissionId: null
@@ -424,7 +492,8 @@ function createModDeploy({ db, config, audit }) {
         ).all(modId)
         for (const row of submissions) {
             const entry = get(row.version)
-            entry.note = row.note || entry.note
+            entry.note = row.description || row.note || entry.note
+            entry.description = row.description || entry.description
             entry.committedAt = row.reviewed_at || row.submitted_at || entry.committedAt
             entry.requestedBy = row.submitted_by_name || entry.requestedBy
             entry.submissionId = row.id
@@ -489,6 +558,8 @@ function createModDeploy({ db, config, audit }) {
             sha256: row.sha256,
             md5: row.md5,
             status: row.status,
+            mode: row.mode || null,
+            description: row.description || null,
             action: row.action,
             targetFilename: row.target_filename,
             targetUrl: row.target_url,
@@ -532,8 +603,19 @@ function createModDeploy({ db, config, audit }) {
     function upload(me, body) {
         const filename = String((body && body.filename) || '').trim()
         const contentBase64 = String((body && body.contentBase64) || '').trim()
+        const mode = String((body && body.mode) || '').trim()
+        const description = String((body && body.description) || '').trim()
         if (!filename || !filename.toLowerCase().endsWith('.jar')) {
             return { status: 400, payload: { ok: false, error: 'JAR 파일만 업로드할 수 있습니다.' } }
+        }
+        if (!['new', 'update'].includes(mode)) {
+            return { status: 400, payload: { ok: false, error: '신규 모드 추가 또는 버전 업데이트를 선택해야 합니다.' } }
+        }
+        if (!description) {
+            return { status: 400, payload: { ok: false, error: mode === 'new' ? '신규 모드의 정확한 기능을 입력해야 합니다.' : '버전 업데이트의 수정된 내용을 입력해야 합니다.' } }
+        }
+        if (description.length > 2000) {
+            return { status: 400, payload: { ok: false, error: '입력 내용은 2000자 이하로 작성해 주세요.' } }
         }
         if (!contentBase64) return { status: 400, payload: { ok: false, error: '파일 내용이 없습니다.' } }
 
@@ -558,6 +640,24 @@ function createModDeploy({ db, config, audit }) {
             return { status: 400, payload: { ok: false, error: '모드 ID 또는 버전이 너무 깁니다.' } }
         }
 
+        let current
+        try {
+            current = readDistribution()
+        } catch (err) {
+            return { status: 500, payload: { ok: false, error: err.message } }
+        }
+        const existing = findModule(current.server, meta.modId)
+        const currentVersion = existing ? installedVersion(existing) : null
+        if (mode === 'new' && existing) {
+            return { status: 409, payload: { ok: false, error: `이미 배포 중인 모드(${currentVersion || '버전 정보 없음'})입니다. 버전 업데이트를 선택해 주세요.` } }
+        }
+        if (mode === 'update' && !existing) {
+            return { status: 400, payload: { ok: false, error: '배포 중이 아닌 모드입니다. 신규 모드 추가를 선택해 주세요.' } }
+        }
+        if (mode === 'update' && currentVersion && compareVersions(meta.version, currentVersion) <= 0) {
+            return { status: 409, payload: { ok: false, error: `새 버전(${meta.version})이 현재 배포 버전(${currentVersion})보다 높아야 합니다.` } }
+        }
+
         const duplicate = db.prepare(
             `SELECT id FROM mod_submissions
              WHERE mod_id = ? AND version = ? AND status IN ('pending', 'failed')
@@ -574,16 +674,16 @@ function createModDeploy({ db, config, audit }) {
         const sha256 = crypto.createHash('sha256').update(buffer).digest('hex')
         const md5 = crypto.createHash('md5').update(buffer).digest('hex')
         db.prepare(`INSERT INTO mod_submissions
-            (id, mod_id, name, version, filename, storage_path, size, sha256, md5, status,
+            (id, mod_id, name, version, filename, storage_path, size, sha256, md5, status, mode, description,
              submitted_by_id, submitted_by_name, submitted_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
-            .run(id, meta.modId, meta.name, meta.version, filename, storagePath, buffer.length, sha256, md5, me.sub, me.name, now)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`)
+            .run(id, meta.modId, meta.name, meta.version, filename, storagePath, buffer.length, sha256, md5, mode, description, me.sub, me.name, now)
 
         if (typeof audit === 'function') {
-            audit(me.name, 'mod_submission_create', null, { submissionId: id, modId: meta.modId, version: meta.version })
+            audit(me.name, 'mod_submission_create', null, { submissionId: id, modId: meta.modId, version: meta.version, mode, description })
         }
         const row = db.prepare('SELECT * FROM mod_submissions WHERE id = ?').get(id)
-        return { status: 201, payload: { ok: true, submission: jsonSubmission(row, null) } }
+        return { status: 201, payload: { ok: true, submission: jsonSubmission(row, current.server) } }
     }
 
     function reject(me, id, note) {
@@ -624,6 +724,12 @@ function createModDeploy({ db, config, audit }) {
 
         const existing = findModule(server, row.mod_id)
         const previousVersion = moduleVersion(existing, row.mod_id)
+        if (row.mode === 'new' && existing) {
+            return { status: 409, payload: { ok: false, error: '신규 모드 추가 요청이지만 이미 배포 중인 모드입니다.' } }
+        }
+        if (row.mode === 'update' && !existing) {
+            return { status: 409, payload: { ok: false, error: '버전 업데이트 요청이지만 현재 배포 중인 모드가 아닙니다.' } }
+        }
         if (existing && previousVersion) {
             const cmp = compareVersions(row.version, previousVersion)
             if (cmp <= 0) {

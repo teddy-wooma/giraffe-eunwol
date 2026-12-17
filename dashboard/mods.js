@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -86,6 +86,9 @@
             }
             const note = item.note ? `<div class="sub-note">메모: ${escapeHtml(item.note)}</div>` : '';
             const error = item.error ? `<div class="sub-note">오류: ${escapeHtml(item.error)}</div>` : '';
+            const modeLabel = item.mode === 'new' ? '신규 모드 추가' : item.mode === 'update' ? '버전 업데이트' : '';
+            const mode = modeLabel ? `<div class="sub-note">${escapeHtml(modeLabel)}</div>` : '';
+            const description = item.description ? `<div class="sub-note">${escapeHtml(item.description)}</div>` : '';
             const target = item.targetFilename
                 ? `<div class="sub-note">${escapeHtml(action)} · ${escapeHtml(item.targetFilename)}</div>`
                 : '';
@@ -96,7 +99,7 @@
                 <td>${current}</td>
                 <td>${escapeHtml(item.submittedBy && item.submittedBy.name ? item.submittedBy.name : '-')}<div class="sub-note">${escapeHtml(formatTime(item.submittedAt))}</div></td>
                 <td>${escapeHtml(formatTime(item.submittedAt))}</td>
-                <td>${status}${note}${error}${target}</td>
+                <td>${status}${mode}${description}${note}${error}${target}</td>
                 <td>${actions}</td>
             </tr>`;
         }).join('');
@@ -145,7 +148,9 @@
 
     function renderInstalled(data) {
         state.installed = data.mods || [];
-        $('installedSummary').textContent = `${data.total || 0}개`;
+        const distributionCount = data.distributionCount || 0;
+        const secureCount = data.secureCount || 0;
+        $('installedSummary').textContent = `총 ${data.total || 0}개${secureCount ? ` · 일반 ${distributionCount} · 보안 ${secureCount}` : ''}`;
         const body = $('installedBody');
         if (state.installed.length === 0) {
             body.innerHTML = '<tr><td colspan="5" class="empty">배포 중인 모드가 없습니다.</td></tr>';
@@ -161,11 +166,13 @@
             const deleteAction = pending
                 ? '<span class="state pending">삭제 요청 대기</span>'
                 : `<button class="action danger" data-delete-module="${escapeHtml(item.moduleId)}">삭제 요청</button>`;
-            const action = `<div class="sub-actions">
-                <button class="action" data-history-module="${escapeHtml(item.modId)}">버전 내역</button>
-                ${deleteAction}
-            </div>`;
-            const source = item.source === 'custom' ? '커스텀' : '외부';
+            const action = item.secure
+                ? '<span class="muted">보안 모드</span>'
+                : `<div class="sub-actions">
+                    <button class="action" data-history-module="${escapeHtml(item.modId)}">버전 내역</button>
+                    ${deleteAction}
+                </div>`;
+            const source = item.secure ? '보안' : item.source === 'custom' ? '커스텀' : '외부';
             return `<tr>
                 <td>${escapeHtml(item.name)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
                 <td>${escapeHtml(item.version || '-')}</td>
@@ -316,7 +323,7 @@
             return `<tr>
                 <td>${escapeHtml(item.version)}</td>
                 <td>${item.current ? '<span class="state approved">현재</span>' : '이전'}</td>
-                <td>${escapeHtml(item.note || '-')}</td>
+                <td>${escapeHtml(item.description || item.note || '-')}</td>
                 <td>${escapeHtml(formatTime(item.committedAt))}</td>
                 <td>${escapeHtml(item.filename || '-')}</td>
                 <td>${action}</td>
@@ -445,10 +452,43 @@
         });
     }
 
+    function selectedUploadMode() {
+        const checked = document.querySelector('input[name="uploadMode"]:checked');
+        return checked ? checked.value : '';
+    }
+
+    function updateUploadState() {
+        const file = $('modFile').files && $('modFile').files[0];
+        const mode = selectedUploadMode();
+        const description = $('uploadDescription').value.trim();
+        const label = $('uploadDescriptionLabel');
+        if (mode === 'new') {
+            label.textContent = '신규 모드 추가 · 정확한 기능을 입력해 주세요.';
+            $('uploadDescription').placeholder = '신규 모드의 정확한 기능을 작성해 주세요.';
+        } else if (mode === 'update') {
+            label.textContent = '버전 업데이트 · 수정된 내용을 입력해 주세요.';
+            $('uploadDescription').placeholder = '이번 버전에서 수정된 내용을 작성해 주세요.';
+        } else {
+            label.textContent = '신규 모드 추가 또는 버전 업데이트를 선택해 주세요.';
+            $('uploadDescription').placeholder = '신규 모드 추가를 선택한 경우 정확한 기능을 작성해 주세요.';
+        }
+        $('uploadBtn').disabled = !file || !mode || !description || state.uploading;
+    }
+
     async function upload() {
         const input = $('modFile');
         const file = input.files && input.files[0];
         if (!file) return;
+        const mode = selectedUploadMode();
+        const description = $('uploadDescription').value.trim();
+        if (!mode) {
+            window.alert('신규 모드 추가 또는 버전 업데이트를 선택해 주세요.');
+            return;
+        }
+        if (!description) {
+            window.alert(mode === 'new' ? '신규 모드의 정확한 기능을 입력해 주세요.' : '수정된 내용을 입력해 주세요.');
+            return;
+        }
         if (!file.name.toLowerCase().endsWith('.jar')) {
             window.alert('JAR 파일만 업로드할 수 있습니다.');
             return;
@@ -458,22 +498,27 @@
             return;
         }
         const button = $('uploadBtn');
-        button.disabled = true;
+        state.uploading = true;
+        updateUploadState();
         $('uploadStatus').textContent = '업로드 중…';
         try {
             const contentBase64 = await readFileBase64(file);
             const data = await api('/api/mod-deploy/submissions', {
                 method: 'POST',
-                body: JSON.stringify({ filename: file.name, contentBase64 })
+                body: JSON.stringify({ filename: file.name, contentBase64, mode, description })
             });
             $('uploadStatus').textContent = '승인 요청을 보냈습니다: ' + (data.submission && data.submission.name ? data.submission.name : file.name);
             input.value = '';
             $('fileName').textContent = '선택한 파일 없음';
+            $('uploadDescription').value = '';
+            document.querySelectorAll('input[name="uploadMode"]').forEach((radio) => { radio.checked = false; });
+            state.uploading = false;
+            updateUploadState();
             await loadAll();
         } catch (err) {
             $('uploadStatus').textContent = '업로드 실패: ' + err.message;
-        } finally {
-            button.disabled = false;
+            state.uploading = false;
+            updateUploadState();
         }
     }
 
@@ -503,7 +548,11 @@
     $('modFile').addEventListener('change', () => {
         const file = $('modFile').files && $('modFile').files[0];
         $('fileName').textContent = file ? `${file.name} (${Math.ceil(file.size / 1024)} KB)` : '선택한 파일 없음';
-        $('uploadBtn').disabled = !file;
+        updateUploadState();
+    });
+    $('uploadDescription').addEventListener('input', updateUploadState);
+    document.querySelectorAll('input[name="uploadMode"]').forEach((radio) => {
+        radio.addEventListener('change', updateUploadState);
     });
     $('uploadBtn').addEventListener('click', upload);
     $('refreshBtn').addEventListener('click', loadAll);

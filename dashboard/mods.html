@@ -15,6 +15,11 @@
         .dropzone input[type="file"] { color: var(--text); font-size: 13px; max-width: 100%; }
         .mods-form-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
         .mods-form-row .status { font-size: 12px; color: var(--muted); }
+        .upload-mode { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: var(--text); }
+        .upload-mode label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+        .upload-desc { width: 100%; min-height: 74px; margin-top: 10px; padding: 10px 12px; box-sizing: border-box; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; resize: vertical; }
+        .upload-desc:focus { outline: none; border-color: var(--accent); }
+        .upload-desc-label { margin-top: 8px; font-size: 12px; color: var(--muted); }
         .state { font-size: 12px; font-weight: 700; }
         .state.pending { color: var(--amber); }
         .state.approved { color: var(--green); }
@@ -69,6 +74,12 @@
                 </div>
                 <button id="uploadBtn" class="action primary" disabled>업로드 및 승인 요청</button>
             </div>
+            <div class="upload-mode">
+                <label><input type="radio" name="uploadMode" value="new"> 신규 모드 추가</label>
+                <label><input type="radio" name="uploadMode" value="update"> 버전 업데이트</label>
+            </div>
+            <textarea id="uploadDescription" class="upload-desc" maxlength="2000" placeholder="신규 모드 추가를 선택한 경우 정확한 기능을 작성해 주세요."></textarea>
+            <div class="upload-desc-label" id="uploadDescriptionLabel">신규 모드 추가 · 정확한 기능을 입력해 주세요.</div>
             <div class="mods-form-row">
                 <span id="uploadStatus" class="status"></span>
             </div>

@@ -56,6 +56,7 @@ function loadConfig(env = process.env) {
         launcherDistributionPath: env.LAUNCHER_DISTRIBUTION_PATH || '/var/www/eunwol/launcher/distribution.json',
         distModsDir: env.DIST_MODS_DIR || '/var/www/eunwol/dist-mods',
         modUploadDir: env.MOD_UPLOAD_DIR || '/var/lib/eunwol/mod-uploads',
+        secureModsManifestPath: env.SECURE_MODS_MANIFEST_PATH || '/var/www/eunwol/secure-mods/manifest.json',
     privateViewerNames: env.DASHBOARD_PRIVATE_NAMES || 'annyeong022515',
     privateViewerIds: env.DASHBOARD_PRIVATE_IDS || '',
         dashboardSecret: env.DASHBOARD_SECRET || env.JWT_SECRET || 'dev-dashboard-secret',
