@@ -1,0 +1,71 @@
+# 모드 배포 대시보드
+
+## 접근 권한
+
+- 대시보드 메인(`/`) : 관리자 역할만 접근
+- 모드 배포 페이지(`/mods`) : 관리자 또는 개발자 역할
+- 승인/거절 : 관리자 역할만 가능
+- 업로드/승인 요청 : 관리자 또는 개발자 역할
+
+Discord 역할 ID는 `backend/.env`에 설정합니다.
+
+```text
+DISCORD_ADMIN_ROLE_ID=<관리자 역할 ID>
+DISCORD_DEVELOPER_ROLE_ID=<개발자 역할 ID>
+```
+
+`개발자` 역할이 없으면 Discord 서버에서 역할을 먼저 만들고 ID를 위 값에 넣습니다.
+봇에 `Manage Roles` 권한이 없으면 봇이 자동으로 역할을 만들지 못합니다.
+
+## 흐름
+
+```text
+개발자/관리자 JAR 업로드
+→ mod_submissions에 pending 저장
+→ 관리자가 /mods에서 확인
+→ 승인
+  ├ 같은 mod id: 현재 버전과 비교해 더 높은 버전만 업데이트
+  ├ 새 mod id: 신규 배포 모듈 추가
+  └ 현재 이하 버전: 승인 거부(409)
+→ JAR를 /var/www/eunwol/dist-mods에 저장
+→ /var/www/eunwol/launcher/distribution.json 갱신
+```
+
+승인 시 `distribution.json`은 타임스탬프 백업을 남긴 뒤 원자적으로 교체합니다.
+같은 버전 이하를 승인하려고 하면 배포하지 않고 거부합니다.
+
+## API
+
+```text
+GET  /api/mod-deploy/submissions
+POST /api/mod-deploy/submissions
+POST /api/mod-deploy/submissions/{id}/approve
+POST /api/mod-deploy/submissions/{id}/reject
+```
+
+업로드 본문:
+
+```json
+{
+  "filename": "example-1.0.0.jar",
+  "contentBase64": "<base64>"
+}
+```
+
+최대 업로드 크기는 25MB입니다. `fabric.mod.json`이 있어야 하며 `id`, `version`을 읽습니다.
+
+## 저장 위치
+
+```text
+업로드 파일       /var/lib/eunwol/mod-uploads/
+배포 JAR          /var/www/eunwol/dist-mods/
+배포 인덱스       /var/www/eunwol/launcher/distribution.json
+```
+
+## 서버 설정
+
+`eunwol-backend.service`에서 아래 경로에 쓰기 권한이 필요합니다.
+
+```ini
+ReadWritePaths=/var/lib/eunwol /var/www/eunwol/launcher /var/www/eunwol/dist-mods
+```

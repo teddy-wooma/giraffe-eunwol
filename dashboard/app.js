@@ -217,6 +217,16 @@ async function loadOverview() {
     } else {
         badge.classList.add('hidden')
     }
+
+    const modBadge = $('modDeployBadge')
+    if (modBadge) {
+        if (d.modPending > 0) {
+            modBadge.textContent = d.modPending
+            modBadge.classList.remove('hidden')
+        } else {
+            modBadge.classList.add('hidden')
+        }
+    }
 }
 
 async function loadOnline() {

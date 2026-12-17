@@ -1,0 +1,223 @@
+(function () {
+    const state = { me: null, submissions: [] };
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatTime(value) {
+        if (!value) return '-';
+        try { return new Date(value).toLocaleString('ko-KR'); } catch (_) { return value; }
+    }
+
+    async function api(path, options) {
+        const res = await fetch(path, {
+            cache: 'no-store',
+            ...options,
+            headers: { 'Content-Type': 'application/json', ...(options && options.headers ? options.headers : {}) }
+        });
+        if (res.status === 401) {
+            window.location.href = '/auth/discord';
+            throw new Error('unauthorized');
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+        return data;
+    }
+
+    function showAccess(message) {
+        $('modsContent').style.display = 'none';
+        $('accessMessage').style.display = 'block';
+        $('accessMessageText').textContent = message;
+    }
+
+    function statusLabel(status) {
+        return {
+            pending: '승인 대기',
+            approved: '승인됨',
+            rejected: '거절됨',
+            failed: '배포 실패'
+        }[status] || status;
+    }
+
+    function renderSubmissions(data) {
+        state.submissions = data.submissions || [];
+        $('pendingSummary').textContent = data.pendingCount > 0 ? `승인 대기 ${data.pendingCount}개` : '';
+        const body = $('submissionBody');
+        if (state.submissions.length === 0) {
+            body.innerHTML = '<tr><td colspan="8" class="empty">승인 요청이 없습니다.</td></tr>';
+            return;
+        }
+        const admin = !!(state.me && state.me.isAdmin);
+        body.innerHTML = state.submissions.map((item) => {
+            const status = `<span class="state ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>`;
+            const current = item.isUpdate
+                ? (item.currentVersion ? `${escapeHtml(item.currentVersion)} (업데이트)` : '기존 모드')
+                : '신규 추가';
+            const action = item.action === 'update' ? '버전 업데이트' : item.action === 'add' ? '신규 등록' : '-';
+            let actions = '';
+            if (admin && ['pending', 'failed'].includes(item.status)) {
+                actions = `<div class="sub-actions">
+                    <button class="action primary" data-approve="${escapeHtml(item.id)}">승인</button>
+                    <button class="action danger" data-reject="${escapeHtml(item.id)}">거절</button>
+                </div>`;
+            } else if (item.status === 'approved' && item.targetUrl) {
+                actions = `<a class="back-link" href="${escapeHtml(item.targetUrl)}" target="_blank" rel="noopener">JAR</a>`;
+            } else if (item.status === 'rejected') {
+                actions = '<span class="muted">거절됨</span>';
+            } else if (item.status === 'failed') {
+                actions = '<span class="muted">관리자 재승인 필요</span>';
+            } else {
+                actions = '<span class="muted">대기 중</span>';
+            }
+            const note = item.note ? `<div class="sub-note">메모: ${escapeHtml(item.note)}</div>` : '';
+            const error = item.error ? `<div class="sub-note">오류: ${escapeHtml(item.error)}</div>` : '';
+            const target = item.targetFilename
+                ? `<div class="sub-note">${escapeHtml(action)} · ${escapeHtml(item.targetFilename)}</div>`
+                : '';
+            return `<tr>
+                <td>${escapeHtml(item.filename)}<div class="sub-id">${escapeHtml(item.id)}</div></td>
+                <td>${escapeHtml(item.name || item.modId)}<div class="sub-id">${escapeHtml(item.modId)}</div></td>
+                <td>${escapeHtml(item.version)}</td>
+                <td>${current}</td>
+                <td>${escapeHtml(item.submittedBy && item.submittedBy.name ? item.submittedBy.name : '-')}<div class="sub-note">${escapeHtml(formatTime(item.submittedAt))}</div></td>
+                <td>${escapeHtml(formatTime(item.submittedAt))}</td>
+                <td>${status}${note}${error}${target}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join('');
+
+        body.querySelectorAll('[data-approve]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('승인 메모 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/submissions/' + encodeURIComponent(button.dataset.approve) + '/approve', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadSubmissions();
+                } catch (err) {
+                    window.alert('승인 실패: ' + err.message);
+                    await loadSubmissions();
+                }
+            });
+        });
+        body.querySelectorAll('[data-reject]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('거절 사유 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/submissions/' + encodeURIComponent(button.dataset.reject) + '/reject', {
+                        method: 'POST',
+                        body: JSON.stringify({ note })
+                    });
+                    await loadSubmissions();
+                } catch (err) {
+                    window.alert('거절 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    async function loadSubmissions() {
+        try {
+            const data = await api('/api/mod-deploy/submissions');
+            renderSubmissions(data);
+            if (data.distributionError) {
+                $('uploadStatus').textContent = '배포 인덱스 오류: ' + data.distributionError;
+            }
+        } catch (err) {
+            $('submissionBody').innerHTML = `<tr><td colspan="8" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    function readFileBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const text = String(reader.result || '');
+                const comma = text.indexOf(',');
+                resolve(comma >= 0 ? text.slice(comma + 1) : text);
+            };
+            reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function upload() {
+        const input = $('modFile');
+        const file = input.files && input.files[0];
+        if (!file) return;
+        if (!file.name.toLowerCase().endsWith('.jar')) {
+            window.alert('JAR 파일만 업로드할 수 있습니다.');
+            return;
+        }
+        if (file.size > 25 * 1024 * 1024) {
+            window.alert('파일이 너무 큽니다. 최대 25MB입니다.');
+            return;
+        }
+        const button = $('uploadBtn');
+        button.disabled = true;
+        $('uploadStatus').textContent = '업로드 중…';
+        try {
+            const contentBase64 = await readFileBase64(file);
+            const data = await api('/api/mod-deploy/submissions', {
+                method: 'POST',
+                body: JSON.stringify({ filename: file.name, contentBase64 })
+            });
+            $('uploadStatus').textContent = '승인 요청을 보냈습니다: ' + (data.submission && data.submission.name ? data.submission.name : file.name);
+            input.value = '';
+            $('fileName').textContent = '선택한 파일 없음';
+            await loadSubmissions();
+        } catch (err) {
+            $('uploadStatus').textContent = '업로드 실패: ' + err.message;
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    async function init() {
+        try {
+            const me = await api('/api/me');
+            state.me = me.user;
+            $('meName').textContent = me.user.name;
+            if (!me.user.isAdmin && !me.user.isDeveloper) {
+                showAccess('관리자 또는 개발자 역할이 필요합니다.');
+                return;
+            }
+            if (me.user.isAdmin) {
+                $('dashboardLink').style.display = '';
+                $('roleNote').textContent = '관리자';
+            } else {
+                $('roleNote').textContent = '개발자';
+            }
+            $('modsContent').style.display = 'block';
+            $('accessMessage').style.display = 'none';
+            await loadSubmissions();
+        } catch (err) {
+            if (err.message !== 'unauthorized') showAccess('로그인 상태를 확인하지 못했습니다: ' + err.message);
+        }
+    }
+
+    $('modFile').addEventListener('change', () => {
+        const file = $('modFile').files && $('modFile').files[0];
+        $('fileName').textContent = file ? `${file.name} (${Math.ceil(file.size / 1024)} KB)` : '선택한 파일 없음';
+        $('uploadBtn').disabled = !file;
+    });
+    $('uploadBtn').addEventListener('click', upload);
+    $('refreshBtn').addEventListener('click', loadSubmissions);
+    $('logoutBtn').addEventListener('click', async () => {
+        await fetch('/auth/logout', { method: 'POST' });
+        window.location.href = '/auth/discord';
+    });
+    init();
+})();

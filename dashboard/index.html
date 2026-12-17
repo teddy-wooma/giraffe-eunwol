@@ -1,10 +1,10 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="ko">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>은월 대시보드</title>
-    <link rel="stylesheet" href="/style.css?v=20261215c">
+    <link rel="stylesheet" href="/style.css?v=20261218a">
 </head>
 <body>
 <div id="jsError" style="display:none;position:fixed;z-index:99999;left:0;right:0;top:0;padding:10px 14px;background:#5b1113;color:#fff;font:13px/1.4 monospace;white-space:pre-wrap"></div>
@@ -54,6 +54,7 @@
         <button class="tab" data-tab="purchase">매입가</button>
         <button class="tab" data-tab="market">변동시세</button>
         <button class="tab" data-tab="audit">로그</button>
+        <a class="tab" href="/mods" id="modDeployTab">모드 배포 <span id="modDeployBadge" class="badge hidden">0</span></a>
         <a class="tab" href="/security.html" id="securityTab">보안 <span id="securityBadge" class="badge hidden">0</span></a>
         <button class="tab" data-tab="reports">로그 신고</button>
         <button class="tab" data-tab="notices">공지 기록</button>
@@ -316,7 +317,7 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/app.js?v=20261215c"></script>
+<script src="/app.js?v=20261218a"></script>
 <script>
 (async function () {
     try {

@@ -6,6 +6,7 @@ const crypto = require('node:crypto')
 const { execFile } = require('node:child_process')
 const jwt = require('./jwt')
 const { computeInactivity } = require('./inactivity')
+const { createModDeploy } = require('./mod-deploy')
 
 const DASHBOARD_DIR = path.join(__dirname, '..', '..', 'dashboard')
 const PURCHASE_CHANNELS = {
@@ -134,6 +135,17 @@ function createDashboard({ db, config }) {
         ).run(actor || null, action, targetUuid || null, payload == null ? null : JSON.stringify(payload), new Date().toISOString())
     }
 
+    // 이전 세션 토큰에는 isAdmin이 없으므로 관리자로 간주한다.
+    function isAdminSession(me) {
+        return me != null && me.isAdmin !== false
+    }
+
+    function isDeveloperSession(me) {
+        return me != null && me.isDeveloper === true
+    }
+
+    const modDeploy = createModDeploy({ db, config, audit })
+
     function rememberAdminIp(ip, me) {
         if (!ip || !me || !me.sub) return
         db.prepare(
@@ -255,21 +267,30 @@ function createDashboard({ db, config }) {
                 }
             }
 
-            if (!config.discordAdminRoleId || !roles.includes(config.discordAdminRoleId)) {
+            const isAdmin = !!config.discordAdminRoleId && roles.includes(config.discordAdminRoleId)
+            const isDeveloper = !!config.discordDeveloperRoleId && roles.includes(config.discordDeveloperRoleId)
+            if (!isAdmin && !isDeveloper) {
                 audit('denied: ' + user.username + ' (' + user.id + ')', 'dashboard_login_denied', null, {
                     ip: ip || null,
                     ua: req.headers['user-agent'] || null
                 })
                 sendHtml(res, 403, `<!doctype html><meta charset="utf-8"><body style="background:#0f1419;color:#e6edf3;font-family:sans-serif;padding:40px">
                     <h1>접근 권한이 없습니다</h1>
-                    <p>마을 관리자 역할이 있는 계정만 대시보드를 사용할 수 있습니다.</p>
+                    <p>마을 관리자 또는 개발자 역할이 있는 계정만 대시보드를 사용할 수 있습니다.</p>
                     <p><a style="color:#7aa2f7" href="/auth/discord">다시 로그인</a></p></body>`)
                 return
             }
 
             const displayName = user.global_name || user.username
             const token = jwt.sign(
-                { sub: user.id, name: `${displayName} (${user.username})`, avatar: user.avatar || null, typ: 'dashboard' },
+                {
+                    sub: user.id,
+                    name: `${displayName} (${user.username})`,
+                    avatar: user.avatar || null,
+                    isAdmin,
+                    isDeveloper,
+                    typ: 'dashboard'
+                },
                 secret,
                 SESSION_TTL
             )
@@ -279,11 +300,13 @@ function createDashboard({ db, config }) {
             audit(`${displayName} (${user.id})`, 'dashboard_login', null, {
                 username: user.username,
                 ip: ip || req.socket.remoteAddress || null,
-                ua: req.headers['user-agent'] || null
+                ua: req.headers['user-agent'] || null,
+                isAdmin,
+                isDeveloper
             })
 
             res.writeHead(302, {
-                Location: '/',
+                Location: isAdmin ? '/' : '/mods',
                 'Set-Cookie': [
                     cookie(COOKIE_NAME, token, { maxAge: SESSION_TTL, secure: isSecure(req) }),
                     clearCookie('eunwol_oauth_state')
@@ -331,6 +354,7 @@ function apiOverview() {
             online: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?', twoMinAgo),
             inGame: one('SELECT COUNT(*) AS c FROM game_sessions WHERE left_at IS NULL AND updated_at > ?', twoMinAgo),
             pending: one(`SELECT COUNT(*) AS c FROM approval_requests WHERE status IN ('pending', 'held')`),
+            modPending: one(`SELECT COUNT(*) AS c FROM mod_submissions WHERE status = 'pending'`),
             banned: one(`SELECT COUNT(*) AS c FROM users WHERE status = 'banned'`),
             todayUnique: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE started_at >= ?', today),
             totalUsers: one("SELECT COUNT(*) AS c FROM users WHERE status != 'banned'")
@@ -1003,10 +1027,21 @@ function apiReports(limit = 100) {
 
         // 정적 파일
         if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
+            const current = session(req)
+            if (current != null && !isAdminSession(current)) {
+                redirect(res, '/mods')
+                return true
+            }
             if (serveStatic(res, 'index.html')) return true
         }
         if (req.method === 'GET' && (p === '/app.js' || p === '/style.css' || p === '/security.html')) {
             if (serveStatic(res, p.slice(1))) return true
+        }
+        if (req.method === 'GET' && (p === '/mods' || p === '/mods.html')) {
+            if (serveStatic(res, 'mods.html')) return true
+        }
+        if (req.method === 'GET' && p === '/mods.js') {
+            if (serveStatic(res, 'mods.js')) return true
         }
 
         if (req.method === 'GET' && p.startsWith('/emotes/')) {
@@ -1043,6 +1078,13 @@ function apiReports(limit = 100) {
             sendJson(res, 401, { error: 'UNAUTHORIZED' })
             return true
         }
+        const admin = isAdminSession(me)
+        const developer = isDeveloperSession(me)
+        const modDeployRoute = p.startsWith('/api/mod-deploy')
+        if (!admin && !modDeployRoute && !['/api/me', '/api/presence'].includes(p)) {
+            sendJson(res, 403, { ok: false, error: '관리자만 접근할 수 있습니다.' })
+            return true
+        }
 
         try {
             if (p === '/api/presence' && req.method === 'POST') {
@@ -1052,7 +1094,41 @@ function apiReports(limit = 100) {
             }
             if (p === '/api/me' && req.method === 'GET') {
                 touchPresence(me, ip)
-                sendJson(res, 200, { ok: true, user: { name: me.name, privateTabs: canViewPrivate(me) } })
+                sendJson(res, 200, {
+                    ok: true,
+                    user: {
+                        name: me.name,
+                        privateTabs: canViewPrivate(me),
+                        isAdmin: admin,
+                        isDeveloper: developer,
+                        canDeployMods: admin || developer
+                    }
+                })
+                return true
+            }
+            if (p === '/api/mod-deploy/submissions' && req.method === 'GET') {
+                const result = modDeploy.list(me)
+                sendJson(res, 200, result)
+                return true
+            }
+            if (p === '/api/mod-deploy/submissions' && req.method === 'POST') {
+                const body = await readBody(req, 40 * 1024 * 1024)
+                const result = modDeploy.upload(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/submissions/') && p.endsWith('/approve') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/submissions/'.length, -'/approve'.length))
+                const body = await readBody(req)
+                const result = modDeploy.approve(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/submissions/') && p.endsWith('/reject') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/submissions/'.length, -'/reject'.length))
+                const body = await readBody(req)
+                const result = modDeploy.reject(me, id, body.note)
+                sendJson(res, result.status, result.payload)
                 return true
             }
             if (p === '/api/overview' && req.method === 'GET') {
