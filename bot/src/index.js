@@ -23,6 +23,7 @@ const config = {
     token: process.env.DISCORD_TOKEN || '',
     guildId: process.env.GUILD_ID || '',
     forumChannelId: process.env.FORUM_CHANNEL_ID || '',
+    modApprovalChannelId: process.env.MOD_APPROVAL_CHANNEL_ID || '1569637541039181905',
     adminRoleId: process.env.ADMIN_ROLE_ID || '',
     adminRoleName: process.env.ADMIN_ROLE_NAME || '마을관리',
     backendUrl: process.env.BACKEND_URL || 'http://127.0.0.1:8787',
@@ -62,9 +63,11 @@ const client = new Client({
 })
 
 let forumChannel = null
+let modApprovalChannel = null
 let pollTimer = null
 let polling = false
 let purchasePolling = false
+let modPolling = false
 
 // -----------------------------------------------------------------------------
 // 유틸
@@ -180,6 +183,142 @@ async function createThreadForRequest(request) {
     store.save(db, request, thread.id)
     console.log(`[bot] 스레드 생성: ${request.id} → ${thread.id}`)
     return thread
+}
+
+async function createThreadForMod(submission) {
+    const embed = new EmbedBuilder()
+        .setTitle('모드 배포 승인 요청')
+        .setColor(0x8e7cc3)
+        .setDescription('대시보드에서 확인하거나 아래 버튼으로 승인·거절할 수 있습니다.')
+        .addFields(
+            { name: '파일', value: submission.filename || '-', inline: false },
+            { name: '모드', value: `${submission.name || submission.modId} (${submission.modId})`, inline: false },
+            { name: '버전', value: submission.version || '-', inline: true },
+            { name: '배포 방식', value: submission.isUpdate ? `업데이트 (현재 ${submission.currentVersion || '-'})` : '신규 추가', inline: true },
+            { name: '요청자', value: (submission.submittedBy && submission.submittedBy.name) || '-', inline: true },
+            { name: '요청 시각', value: kst(submission.submittedAt), inline: false }
+        )
+        .setFooter({ text: '승인 시 배포 목록에 자동 반영됩니다.' })
+        .setTimestamp(new Date())
+
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(`moddec|${submission.id}|approved`)
+            .setLabel('승인')
+            .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+            .setCustomId(`moddec|${submission.id}|rejected`)
+            .setLabel('거절')
+            .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+            .setLabel('대시보드에서 확인')
+            .setStyle(ButtonStyle.Link)
+            .setURL(`${(process.env.PUBLIC_BASE_URL || 'https://eunwol.duckdns.org').replace(/\/+$/, '')}/mods`)
+    )
+
+    const thread = await modApprovalChannel.threads.create({
+        name: `[모드] ${submission.name || submission.modId} ${submission.version}`.slice(0, 100),
+        message: { embeds: [embed], components: [row] },
+        appliedTags: [modTagId(TAGS.pending)].filter(Boolean)
+    })
+    store.saveMod(db, submission.id, thread.id, 'pending')
+    console.log(`[bot] 모드 승인 스레드 생성: ${submission.id} → ${thread.id}`)
+    return thread
+}
+
+function modStatusLabel(status) {
+    return status === 'approved' ? '승인' : status === 'rejected' ? '거절' : status === 'failed' ? '배포 실패' : '승인 대기'
+}
+
+function modTagId(name) {
+    if (modApprovalChannel == null || !Array.isArray(modApprovalChannel.availableTags)) return null
+    const tag = modApprovalChannel.availableTags.find((item) => item.name === name)
+    return tag ? tag.id : null
+}
+
+async function updateModThread(record, submission) {
+    const thread = await client.channels.fetch(record.thread_id)
+    if (thread == null) return
+    const status = submission.status
+    const label = modStatusLabel(status)
+    const color = status === 'approved' ? 0x4caf50 : status === 'rejected' ? 0xe05252 : status === 'failed' ? 0xe0a852 : 0x8e7cc3
+    const embed = new EmbedBuilder()
+        .setTitle(`모드 배포 요청 · ${label}`)
+        .setColor(color)
+        .setDescription(
+            `${submission.name || submission.modId} ${submission.version || ''}\n` +
+            (status === 'failed' && submission.error ? `오류: ${submission.error}` : '대시보드에서 처리되었습니다.')
+        )
+        .addFields(
+            { name: '요청 ID', value: submission.id || '-', inline: false },
+            { name: '처리자', value: (submission.reviewedBy && submission.reviewedBy.name) || (submission.submittedBy && submission.submittedBy.name) || '-', inline: true }
+        )
+        .setTimestamp(new Date())
+    if (submission.note) embed.addFields({ name: '메모', value: submission.note })
+    await thread.send({ embeds: [embed] })
+    const final = status === 'approved' || status === 'rejected'
+    if (final) {
+        const tag = modTagId(status === 'approved' ? TAGS.approved : TAGS.denied)
+        if (tag) await thread.setAppliedTags([tag])
+        await thread.setLocked(true)
+        setTimeout(() => thread.setArchived(true).catch(() => {}), 3000)
+    }
+    store.setModStatus(db, submission.id, status)
+}
+
+async function pollModRequests() {
+    if (modPolling) return
+    modPolling = true
+    try {
+        const submissions = await backend.listModSubmissions()
+        for (const submission of submissions) {
+            const record = store.getMod(db, submission.id)
+            if (record == null) {
+                if (submission.status !== 'pending') continue
+                try {
+                    await createThreadForMod(submission)
+                } catch (err) {
+                    console.error(`[bot] 모드 승인 스레드 생성 실패 ${submission.id}:`, err.message)
+                }
+                continue
+            }
+            if (record.status !== submission.status) {
+                try {
+                    await updateModThread(record, submission)
+                } catch (err) {
+                    console.error(`[bot] 모드 승인 스레드 갱신 실패 ${submission.id}:`, err.message)
+                }
+            }
+        }
+    } catch (err) {
+        console.error('[bot] 모드 승인 요청 조회 실패:', err.message)
+    } finally {
+        modPolling = false
+    }
+}
+
+async function applyModDecision(submissionId, action, actor, note) {
+    const record = store.getMod(db, submissionId)
+    if (record == null) return { ok: false, message: '이 모드 요청은 디스코드 스레드와 연결되어 있지 않습니다.' }
+    if (record.status !== 'pending' && record.status !== 'failed') {
+        return { ok: false, message: '이미 처리된 모드 요청입니다.' }
+    }
+    const res = await backend.decideModSubmission(submissionId, action, note, actor)
+    if (res.status === 409) {
+        return { ok: false, message: '이미 처리되었거나 배포할 수 없는 상태입니다.' }
+    }
+    if (res.status !== 200) {
+        return { ok: false, message: `처리 실패 (${res.status}) ${res.body && res.body.error ? res.body.error : ''}` }
+    }
+    const status = action === 'approve' ? 'approved' : 'rejected'
+    const submission = res.body && res.body.submission ? res.body.submission : { id: submissionId, status, note }
+    try {
+        await updateModThread(record, submission)
+    } catch (err) {
+        store.setModStatus(db, submissionId, status)
+        console.error('[bot] 모드 승인 스레드 갱신 실패:', err.message)
+    }
+    return { ok: true, message: action === 'approve' ? '승인했습니다.' : '거절했습니다.' }
 }
 
 async function poll() {
@@ -565,6 +704,12 @@ client.once(Events.ClientReady, async (readyClient) => {
             process.exit(1)
         }
         forumChannel = channel
+        const modChannel = await readyClient.channels.fetch(config.modApprovalChannelId)
+        if (modChannel == null || modChannel.type !== ChannelType.GuildForum) {
+            console.error('[bot] MOD_APPROVAL_CHANNEL_ID 가 포럼 채널이 아닙니다.')
+            process.exit(1)
+        }
+        modApprovalChannel = modChannel
         await ensureTags()
         await syncDiscordMembers(readyClient)
         setInterval(() => syncDiscordMembers(readyClient), 30 * 60 * 1000)
@@ -586,6 +731,9 @@ client.once(Events.ClientReady, async (readyClient) => {
     await pollPurchasePosts()
     setInterval(pollPurchasePosts, 10000)
 
+    await pollModRequests()
+    setInterval(pollModRequests, 10000)
+
     await syncDashboardDecisions()
     setInterval(syncDashboardDecisions, 15000)
 
@@ -599,6 +747,27 @@ client.once(Events.ClientReady, async (readyClient) => {
 
 client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isButton()) return
+    if (interaction.customId.startsWith('moddec|')) {
+        if (!isAdmin(interaction.member)) {
+            await interaction.reply({ content: '처리 권한이 없습니다.', flags: MessageFlags.Ephemeral })
+            return
+        }
+        const [, submissionId, action] = interaction.customId.split('|')
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+        try {
+            const result = await applyModDecision(
+                submissionId,
+                action === 'approved' ? 'approve' : 'reject',
+                `${interaction.user.tag} (${interaction.user.id})`,
+                null
+            )
+            await interaction.editReply(result.message)
+        } catch (err) {
+            console.error('[bot] 모드 버튼 처리 실패:', err)
+            await interaction.editReply('처리 중 오류가 발생했습니다.')
+        }
+        return
+    }
     if (!interaction.customId.startsWith('dec|')) return
 
     if (!isAdmin(interaction.member)) {
@@ -621,8 +790,23 @@ client.on(Events.InteractionCreate, async (interaction) => {
 client.on(Events.MessageCreate, async (message) => {
     if (message.author.bot) return
     if (!message.channel.isThread()) return
-    if (message.channel.parentId !== config.forumChannelId) return
+    if (message.channel.parentId !== config.forumChannelId && message.channel.parentId !== config.modApprovalChannelId) return
     if (!isAdmin(message.member)) return
+
+    const modRecord = store.getModByThread(db, message.channel.id)
+    if (modRecord != null) {
+        const modMatch = /^(승인|거절)\s*([\s\S]*)$/.exec(message.content.trim())
+        if (modMatch == null) return
+        const action = modMatch[1] === '승인' ? 'approve' : 'reject'
+        try {
+            const result = await applyModDecision(modRecord.submission_id, action, `${message.author.tag} (${message.author.id})`, modMatch[2].trim() || null)
+            await message.reply(result.message)
+        } catch (err) {
+            console.error('[bot] 모드 댓글 처리 실패:', err)
+            await message.reply('처리 중 오류가 발생했습니다.')
+        }
+        return
+    }
 
     const record = store.getByThread(db, message.channel.id)
     if (record == null) return

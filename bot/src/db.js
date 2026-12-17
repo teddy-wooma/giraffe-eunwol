@@ -25,6 +25,13 @@ function open(dbPath) {
             status     TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS mod_threads (
+            submission_id TEXT PRIMARY KEY,
+            thread_id     TEXT NOT NULL,
+            status        TEXT NOT NULL DEFAULT 'pending',
+            created_at    TEXT NOT NULL
+        );
     `)
     // 기존 DB 마이그레이션
     try {
@@ -53,6 +60,24 @@ function setStatus(db, requestId, status) {
     db.prepare('UPDATE discord_threads SET status = ? WHERE request_id = ?').run(status, requestId)
 }
 
+function getMod(db, submissionId) {
+    return db.prepare('SELECT * FROM mod_threads WHERE submission_id = ?').get(submissionId) || null
+}
+
+function saveMod(db, submissionId, threadId, status) {
+    db.prepare(
+        'INSERT OR REPLACE INTO mod_threads (submission_id, thread_id, status, created_at) VALUES (?, ?, ?, ?)'
+    ).run(submissionId, threadId, status || 'pending', new Date().toISOString())
+}
+
+function getModByThread(db, threadId) {
+    return db.prepare('SELECT * FROM mod_threads WHERE thread_id = ?').get(threadId) || null
+}
+
+function setModStatus(db, submissionId, status) {
+    db.prepare('UPDATE mod_threads SET status = ? WHERE submission_id = ?').run(status, submissionId)
+}
+
 function getMeta(db, key) {
     const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key)
     return row ? row.value : null
@@ -62,4 +87,7 @@ function setMeta(db, key, value) {
     db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, String(value))
 }
 
-module.exports = { open, get, getByThread, save, setStatus, getMeta, setMeta }
+module.exports = {
+    open, get, getByThread, save, setStatus, getMeta, setMeta,
+    getMod, saveMod, getModByThread, setModStatus
+}

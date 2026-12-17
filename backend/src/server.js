@@ -11,6 +11,7 @@ const { createDashboard } = require('./dashboard')
 const { computeInactivity } = require('./inactivity')
 const { calcRank, catalogCount, loadPurchasePrices, indexSales, normalize, amountOf, JOB_NAMES } = require('./calculation')
 const tradeMissions = require('./trade-missions')
+const modDeployAdmin = require('./mod-deploy')
 const {
     nowIso,
     todayCompact,
@@ -2568,6 +2569,9 @@ const routes = [
     ['POST', /^\/api\/v1\/admin\/trade\/missions$/, tradeMissions.adminCreate, true],
     ['PATCH', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminUpdate, true],
     ['DELETE', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminDelete, true],
+    ['GET', /^\/v1\/admin\/mod-submissions$/, modDeployAdmin.adminList, true],
+    ['POST', /^\/v1\/admin\/mod-submissions\/([^/]+)\/approve$/, modDeployAdmin.adminApprove, true],
+    ['POST', /^\/v1\/admin\/mod-submissions\/([^/]+)\/reject$/, modDeployAdmin.adminReject, true],
     ['GET', /^\/v1\/admin\/purchase-posts$/, adminPurchasePosts, true],
     ['POST', /^\/v1\/admin\/purchase-posts\/([^/]+)$/, adminPurchasePostUpdate, true],
     ['POST', /^\/v1\/admin\/users\/([^/]+)\/ban$/, adminBan, true],

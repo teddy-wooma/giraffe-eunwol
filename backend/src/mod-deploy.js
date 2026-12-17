@@ -447,4 +447,57 @@ function createModDeploy({ db, config, audit }) {
     return { list, upload, approve, reject }
 }
 
-module.exports = { createModDeploy }
+function writeAudit(db, actor, action, target, payload) {
+    db.prepare(
+        'INSERT INTO audit_log (actor, action, target_uuid, payload_json, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(actor || null, action, target || null, payload == null ? null : JSON.stringify(payload), nowIso())
+}
+
+const adminServices = new WeakMap()
+
+function adminServiceFor(db, config) {
+    let service = adminServices.get(db)
+    if (service == null) {
+        service = createModDeploy({
+            db,
+            config,
+            audit: (actor, action, target, payload) => writeAudit(db, actor, action, target, payload)
+        })
+        adminServices.set(db, service)
+    }
+    return service
+}
+
+function adminList(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const requestedStatus = ctx.url.searchParams.get('status')
+    if (requestedStatus != null && requestedStatus !== '' && !['pending', 'approved', 'rejected', 'failed'].includes(requestedStatus)) {
+        return { status: 400, payload: { ok: false, error: 'status가 올바르지 않습니다.' } }
+    }
+    const result = service.list({ sub: 'discord', name: 'discord', isAdmin: true })
+    const submissions = requestedStatus
+        ? result.submissions.filter((item) => item.status === requestedStatus)
+        : result.submissions
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            submissions,
+            pendingCount: result.submissions.filter((item) => item.status === 'pending').length
+        }
+    }
+}
+
+function adminApprove(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.approve({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
+function adminReject(ctx) {
+    const service = adminServiceFor(ctx.db, ctx.config)
+    const actor = String((ctx.body && ctx.body.actor) || 'discord')
+    return service.reject({ sub: 'discord', name: actor, isAdmin: true }, ctx.params[0], ctx.body && ctx.body.note)
+}
+
+module.exports = { createModDeploy, adminList, adminApprove, adminReject }
