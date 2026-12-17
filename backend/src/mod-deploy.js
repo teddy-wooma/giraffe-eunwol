@@ -34,6 +34,24 @@ const SECURE_NAMES = {
     'timer': '은월코어 타이머',
     'trigger': '은월코어 트리거'
 }
+const SECURE_FILE_PREFIXES = {
+    'actionbar': 'eunwolcore-actionbar-',
+    'chat': 'eunwolcore-chat-',
+    'container-summary': 'eunwolcore-summary-',
+    'core': 'eunwolcore-core-',
+    'emotecraft': 'emotecraft-',
+    'giraffe-assets': 'giraffe-assets-',
+    'giraffe-clientinfo': 'giraffe-clientinfo-',
+    'loreextractor': 'eunwolcore-loreextractor-',
+    'mcef-modern': 'mcef-modern-',
+    'minimap-icons': 'eunwolcore-minimap-icons-',
+    'player-animation-library': 'PlayerAnimationLib',
+    'probe': 'eunwolcore-probe-',
+    'quitefishing': 'QuiteFishing-',
+    'telemetry': 'eunwolcore-telemetry-',
+    'timer': 'eunwolcore-timer-',
+    'trigger': 'eunwolcore-trigger-'
+}
 
 function nowIso() {
     return new Date().toISOString()
@@ -128,6 +146,49 @@ function ensureTables(db) {
             updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_secure_mod_updates_id ON secure_mod_updates(secure_id, updated_at);
+
+        CREATE TABLE IF NOT EXISTS secure_update_requests (
+            id TEXT PRIMARY KEY,
+            secure_id TEXT NOT NULL,
+            name TEXT,
+            version TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            storage_path TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            md5 TEXT NOT NULL,
+            description TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            submitted_by_id TEXT,
+            submitted_by_name TEXT,
+            submitted_at TEXT NOT NULL,
+            reviewed_by_id TEXT,
+            reviewed_by_name TEXT,
+            reviewed_at TEXT,
+            note TEXT,
+            error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_secure_update_status ON secure_update_requests(status, submitted_at);
+
+        CREATE TABLE IF NOT EXISTS secure_rollback_requests (
+            id TEXT PRIMARY KEY,
+            secure_id TEXT NOT NULL,
+            name TEXT,
+            from_version TEXT,
+            target_version TEXT NOT NULL,
+            target_file TEXT NOT NULL,
+            reason TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            requested_by_id TEXT,
+            requested_by_name TEXT,
+            requested_at TEXT NOT NULL,
+            reviewed_by_id TEXT,
+            reviewed_by_name TEXT,
+            reviewed_at TEXT,
+            note TEXT,
+            error TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_secure_rollback_status ON secure_rollback_requests(status, requested_at);
     `)
     // 기존 DB에 새 컬럼을 추가한다.
     for (const [column, type] of [['mode', 'TEXT'], ['description', 'TEXT'], ['jar_mod_id', 'TEXT']]) {
@@ -351,9 +412,14 @@ function createModDeploy({ db, config, audit }) {
     }
 
     function secureVersion(jar) {
-        const base = String(jar || '').replace(/\.jar$/i, '').replace(/\.enc$/i, '').replace(/-[0-9a-f]{10,}$/i, '')
+        const base = String(jar || '').replace(/\.enc$/i, '').replace(/\.jar$/i, '').replace(/-[0-9a-f]{10,}$/i, '')
         const match = base.match(/-(\d+\.\d+(?:\.\d+)*(?:[+.-][A-Za-z0-9._-]+)*)$/)
         return match ? match[1] : base
+    }
+
+    function secureEntryVersion(entry) {
+        if (entry && entry.version) return String(entry.version)
+        return secureVersion(entry && (entry.jar || entry.file))
     }
 
     function secureModules() {
@@ -364,7 +430,7 @@ function createModDeploy({ db, config, audit }) {
             const updatedAt = manifest.generatedAt || fallbackDate
             return files.map((file) => {
                 const id = String(file.id || file.file || file.jar || 'secure')
-                const version = secureVersion(file.jar || file.file)
+                const version = secureEntryVersion(file)
                 return {
                     moduleId: `secure:${id}`,
                     modId: `secure:${id}`,
@@ -390,6 +456,290 @@ function createModDeploy({ db, config, audit }) {
         const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce)
         const encrypted = Buffer.concat([cipher.update(plain), cipher.final()])
         return Buffer.concat([Buffer.from('EUNWOLM1', 'ascii'), nonce, cipher.getAuthTag(), encrypted])
+    }
+
+    function secureDecrypt(payload, key) {
+        const nonce = payload.subarray(8, 20)
+        const tag = payload.subarray(20, 36)
+        const body = payload.subarray(36)
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, nonce)
+        decipher.setAuthTag(tag)
+        return Buffer.concat([decipher.update(body), decipher.final()])
+    }
+
+    function writeSecureManifest(manifest, key) {
+        const manifestPath = secureManifestPath
+        const signaturePath = path.join(path.dirname(secureManifestPath), 'manifest.sig')
+        const text = JSON.stringify(manifest, null, 2)
+        const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+        fs.copyFileSync(manifestPath, `${manifestPath}.bak-${stamp}`)
+        if (fs.existsSync(signaturePath)) fs.copyFileSync(signaturePath, `${signaturePath}.bak-${stamp}`)
+        fs.writeFileSync(`${manifestPath}.tmp`, text)
+        fs.renameSync(`${manifestPath}.tmp`, manifestPath)
+        const signature = crypto.createHmac('sha256', key).update(text).digest('hex')
+        fs.writeFileSync(`${signaturePath}.tmp`, signature)
+        fs.renameSync(`${signaturePath}.tmp`, signaturePath)
+    }
+
+    function secureHistory(secureId) {
+        let manifest
+        try { manifest = JSON.parse(fs.readFileSync(secureManifestPath, 'utf8')) } catch (err) {
+            return { status: 500, payload: { ok: false, error: '보안 모드 manifest를 읽을 수 없습니다: ' + err.message } }
+        }
+        const target = (manifest.files || []).find((item) => item.id === secureId)
+        if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
+        const currentVersion = secureEntryVersion(target)
+        const name = SECURE_NAMES[secureId] || target.id
+        const versions = new Map()
+        const get = (version) => {
+            if (!versions.has(version)) versions.set(version, {
+                version, current: version === currentVersion, available: false, filename: null,
+                note: null, description: null, committedAt: null, rollbackable: false
+            })
+            return versions.get(version)
+        }
+        const dir = path.dirname(secureManifestPath)
+        const prefix = SECURE_FILE_PREFIXES[secureId]
+        let files = []
+        try { files = fs.readdirSync(dir).filter((file) => file.endsWith('.jar.enc')) } catch (_) { files = [] }
+        for (const file of files) {
+            if (!prefix || !file.startsWith(prefix)) continue
+            const version = secureVersion(file)
+            if (!version) continue
+            const entry = get(version)
+            const stat = fs.statSync(path.join(dir, file))
+            if (!entry.filename || stat.mtimeMs > (entry.mtime || 0)) {
+                entry.filename = file
+                entry.mtime = stat.mtimeMs
+                entry.available = true
+                entry.committedAt = stat.mtime.toISOString()
+            }
+        }
+        const currentEntry = get(currentVersion)
+        currentEntry.current = true
+        currentEntry.available = true
+        currentEntry.filename = target.file
+        currentEntry.committedAt = target.updatedAt || manifest.generatedAt || currentEntry.committedAt
+        for (const update of db.prepare('SELECT * FROM secure_mod_updates WHERE secure_id = ? ORDER BY updated_at ASC').all(secureId)) {
+            const entry = get(update.version)
+            entry.description = update.description || entry.description
+            entry.note = update.description || entry.note
+            entry.committedAt = update.updated_at || entry.committedAt
+        }
+        const list = Array.from(versions.values())
+            .map((item) => ({
+                ...item,
+                rollbackable: item.available && !item.current && (!currentVersion || compareVersions(item.version, currentVersion) < 0)
+            }))
+            .sort((a, b) => compareVersions(b.version, a.version))
+        return { status: 200, payload: { ok: true, secure: true, secureId, modId: `secure:${secureId}`, name, currentVersion, versions: list } }
+    }
+
+    function secureUpdateRequest(me, body) {
+        const secureId = String((body && body.secureId) || '').trim()
+        const filename = String((body && body.filename) || '').trim()
+        const description = String((body && body.description) || '').trim()
+        const contentBase64 = String((body && body.contentBase64) || '').trim()
+        if (!secureId || !filename.toLowerCase().endsWith('.jar') || !contentBase64) {
+            return { status: 400, payload: { ok: false, error: '보안 모드, JAR 파일, 파일 내용이 필요합니다.' } }
+        }
+        if (!description) return { status: 400, payload: { ok: false, error: '보안 모드 업데이트 내용을 입력해야 합니다.' } }
+        if (description.length > 2000) return { status: 400, payload: { ok: false, error: '입력 내용은 2000자 이하로 작성해 주세요.' } }
+        let buffer
+        try { buffer = Buffer.from(contentBase64, 'base64') } catch (_) { return { status: 400, payload: { ok: false, error: '파일 인코딩이 올바르지 않습니다.' } } }
+        if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) return { status: 400, payload: { ok: false, error: '파일 크기가 올바르지 않습니다.' } }
+        let meta
+        try { meta = readFabricMeta(buffer) } catch (err) { return { status: 400, payload: { ok: false, error: err.message } } }
+        let manifest
+        try { manifest = JSON.parse(fs.readFileSync(secureManifestPath, 'utf8')) } catch (err) {
+            return { status: 500, payload: { ok: false, error: '보안 모드 manifest를 읽을 수 없습니다: ' + err.message } }
+        }
+        const target = (manifest.files || []).find((item) => item.id === secureId)
+        if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
+        const previousVersion = secureEntryVersion(target)
+        if (previousVersion && compareVersions(meta.version, previousVersion) <= 0) {
+            return { status: 409, payload: { ok: false, error: `새 버전(${meta.version})이 현재 보안 모드 버전(${previousVersion})보다 높아야 합니다.` } }
+        }
+        const duplicate = db.prepare(
+            `SELECT id FROM secure_update_requests WHERE secure_id = ? AND version = ? AND status IN ('pending', 'failed') LIMIT 1`
+        ).get(secureId, meta.version)
+        if (duplicate) return { status: 409, payload: { ok: false, error: '같은 보안 모드/버전의 승인 대기 요청이 이미 있습니다.', requestId: duplicate.id } }
+        const id = `secureupdate_${crypto.randomUUID()}`
+        const storagePath = path.join(uploadDir, `${id}.jar`)
+        fs.writeFileSync(storagePath, buffer)
+        const now = nowIso()
+        db.prepare(`INSERT INTO secure_update_requests
+            (id, secure_id, name, version, filename, storage_path, size, sha256, md5, description, status,
+             submitted_by_id, submitted_by_name, submitted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+            .run(id, secureId, meta.name || secureId, meta.version, filename, storagePath, buffer.length,
+                crypto.createHash('sha256').update(buffer).digest('hex'), crypto.createHash('md5').update(buffer).digest('hex'),
+                description, me.sub, me.name, now)
+        if (typeof audit === 'function') audit(me.name, 'secure_update_request_create', null, { requestId: id, secureId, version: meta.version, description })
+        const row = db.prepare('SELECT * FROM secure_update_requests WHERE id = ?').get(id)
+        return { status: 201, payload: { ok: true, request: jsonSecureUpdateRequest(row) } }
+    }
+
+    function jsonSecureUpdateRequest(row) {
+        return {
+            id: row.id,
+            secureId: row.secure_id,
+            name: row.name,
+            version: row.version,
+            filename: row.filename,
+            size: Number(row.size),
+            sha256: row.sha256,
+            description: row.description,
+            status: row.status,
+            submittedBy: { id: row.submitted_by_id, name: row.submitted_by_name },
+            submittedAt: row.submitted_at,
+            reviewedBy: row.reviewed_by_id ? { id: row.reviewed_by_id, name: row.reviewed_by_name } : null,
+            reviewedAt: row.reviewed_at || null,
+            note: row.note || null,
+            error: row.error || null
+        }
+    }
+
+    function listSecureUpdates(me) {
+        const rows = me.isAdmin === false
+            ? db.prepare('SELECT * FROM secure_update_requests WHERE submitted_by_id = ? ORDER BY submitted_at DESC').all(me.sub)
+            : db.prepare('SELECT * FROM secure_update_requests ORDER BY submitted_at DESC').all()
+        return { ok: true, requests: rows.map(jsonSecureUpdateRequest), pendingCount: rows.filter((row) => row.status === 'pending').length }
+    }
+
+    function rejectSecureUpdate(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 거절할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM secure_update_requests WHERE id = ?').get(String(id || ''))
+        if (!row) return { status: 404, payload: { ok: false, error: '보안 모드 업데이트 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) return { status: 409, payload: { ok: false, error: '대기 중인 요청만 거절할 수 있습니다.' } }
+        const now = nowIso()
+        db.prepare(`UPDATE secure_update_requests SET status = 'rejected', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL WHERE id = ?`)
+            .run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+        if (typeof audit === 'function') audit(me.name, 'secure_update_request_reject', null, { requestId: row.id, secureId: row.secure_id })
+        return { status: 200, payload: { ok: true, request: jsonSecureUpdateRequest(db.prepare('SELECT * FROM secure_update_requests WHERE id = ?').get(row.id)) } }
+    }
+
+    function approveSecureUpdate(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 승인할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM secure_update_requests WHERE id = ?').get(String(id || ''))
+        if (!row) return { status: 404, payload: { ok: false, error: '보안 모드 업데이트 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) return { status: 409, payload: { ok: false, error: '대기 중인 요청만 승인할 수 있습니다.' } }
+        const filePath = row.storage_path
+        if (!fs.existsSync(filePath)) return { status: 500, payload: { ok: false, error: '업로드 파일을 찾을 수 없습니다.' } }
+        const result = secureUpdate(me, {
+            secureId: row.secure_id,
+            filename: row.filename,
+            description: row.description,
+            contentBase64: fs.readFileSync(filePath).toString('base64')
+        })
+        if (result.status !== 200) {
+            const now = nowIso()
+            db.prepare('UPDATE secure_update_requests SET status = ?, error = ?, reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ? WHERE id = ?')
+                .run(result.status === 409 ? 'failed' : 'failed', String(result.payload && result.payload.error || '적용 실패'), me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            return result
+        }
+        const now = nowIso()
+        db.prepare(`UPDATE secure_update_requests SET status = 'approved', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL WHERE id = ?`)
+            .run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+        if (typeof audit === 'function') audit(me.name, 'secure_update_request_approve', null, { requestId: row.id, secureId: row.secure_id, version: row.version })
+        return { status: 200, payload: { ok: true, request: jsonSecureUpdateRequest(db.prepare('SELECT * FROM secure_update_requests WHERE id = ?').get(row.id)) } }
+    }
+
+    function jsonSecureRollbackRequest(row) {
+        return {
+            id: row.id, secureId: row.secure_id, name: row.name, fromVersion: row.from_version,
+            targetVersion: row.target_version, targetFile: row.target_file, reason: row.reason, status: row.status,
+            requestedBy: { id: row.requested_by_id, name: row.requested_by_name }, requestedAt: row.requested_at,
+            reviewedBy: row.reviewed_by_id ? { id: row.reviewed_by_id, name: row.reviewed_by_name } : null,
+            reviewedAt: row.reviewed_at || null, note: row.note || null, error: row.error || null
+        }
+    }
+
+    function requestSecureRollback(me, body) {
+        const secureId = String((body && body.secureId) || '').trim()
+        const targetVersion = String((body && body.targetVersion) || '').trim()
+        if (!secureId || !targetVersion) return { status: 400, payload: { ok: false, error: 'secureId와 targetVersion이 필요합니다.' } }
+        const history = secureHistory(secureId)
+        if (history.status !== 200) return history
+        const target = history.payload.versions.find((item) => item.version === targetVersion)
+        if (!target) return { status: 404, payload: { ok: false, error: '해당 보안 모드 버전을 찾을 수 없습니다.' } }
+        if (!target.available) return { status: 409, payload: { ok: false, error: '롤백할 암호화 파일이 없습니다.' } }
+        if (!target.rollbackable) return { status: 400, payload: { ok: false, error: '현재 버전보다 이전 버전만 롤백할 수 있습니다.' } }
+        const duplicate = db.prepare(`SELECT id FROM secure_rollback_requests WHERE secure_id = ? AND target_version = ? AND status = 'pending' LIMIT 1`).get(secureId, targetVersion)
+        if (duplicate) return { status: 409, payload: { ok: false, error: '같은 버전의 보안 모드 롤백 요청이 대기 중입니다.' } }
+        const id = `securerollback_${crypto.randomUUID()}`
+        const now = nowIso()
+        db.prepare(`INSERT INTO secure_rollback_requests
+            (id, secure_id, name, from_version, target_version, target_file, reason, status, requested_by_id, requested_by_name, requested_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+            .run(id, secureId, history.payload.name, history.payload.currentVersion, targetVersion, target.filename,
+                String((body && body.reason) || '').trim() || null, me.sub, me.name, now)
+        if (typeof audit === 'function') audit(me.name, 'secure_rollback_request_create', null, { requestId: id, secureId, targetVersion })
+        return { status: 201, payload: { ok: true, request: jsonSecureRollbackRequest(db.prepare('SELECT * FROM secure_rollback_requests WHERE id = ?').get(id)) } }
+    }
+
+    function listSecureRollbacks(me) {
+        const rows = me.isAdmin === false
+            ? db.prepare('SELECT * FROM secure_rollback_requests WHERE requested_by_id = ? ORDER BY requested_at DESC').all(me.sub)
+            : db.prepare('SELECT * FROM secure_rollback_requests ORDER BY requested_at DESC').all()
+        return { ok: true, requests: rows.map(jsonSecureRollbackRequest), pendingCount: rows.filter((row) => row.status === 'pending').length }
+    }
+
+    function rejectSecureRollback(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 거절할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM secure_rollback_requests WHERE id = ?').get(String(id || ''))
+        if (!row) return { status: 404, payload: { ok: false, error: '보안 모드 롤백 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) return { status: 409, payload: { ok: false, error: '대기 중인 요청만 거절할 수 있습니다.' } }
+        const now = nowIso()
+        db.prepare(`UPDATE secure_rollback_requests SET status = 'rejected', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL WHERE id = ?`)
+            .run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+        return { status: 200, payload: { ok: true, request: jsonSecureRollbackRequest(db.prepare('SELECT * FROM secure_rollback_requests WHERE id = ?').get(row.id)) } }
+    }
+
+    function approveSecureRollback(me, id, note) {
+        if (me.isAdmin === false) return { status: 403, payload: { ok: false, error: '관리자만 승인할 수 있습니다.' } }
+        const row = db.prepare('SELECT * FROM secure_rollback_requests WHERE id = ?').get(String(id || ''))
+        if (!row) return { status: 404, payload: { ok: false, error: '보안 모드 롤백 요청을 찾을 수 없습니다.' } }
+        if (!['pending', 'failed'].includes(row.status)) return { status: 409, payload: { ok: false, error: '대기 중인 요청만 승인할 수 있습니다.' } }
+        const key = Buffer.from(String(config.secureModsKey || '').trim(), 'base64')
+        if (key.length !== 32) return { status: 500, payload: { ok: false, error: '보안 모드 키가 설정되지 않았습니다.' } }
+        let manifest
+        try { manifest = JSON.parse(fs.readFileSync(secureManifestPath, 'utf8')) } catch (err) { return { status: 500, payload: { ok: false, error: err.message } } }
+        const target = (manifest.files || []).find((item) => item.id === row.secure_id)
+        if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
+        const dir = path.dirname(secureManifestPath)
+        const filePath = path.join(dir, row.target_file)
+        if (!fs.existsSync(filePath)) return { status: 409, payload: { ok: false, error: '롤백 대상 암호화 파일을 찾을 수 없습니다.' } }
+        try {
+            const payload = fs.readFileSync(filePath)
+            const plain = secureDecrypt(payload, key)
+            const meta = readFabricMeta(plain)
+            if (meta.version !== row.target_version) return { status: 409, payload: { ok: false, error: '롤백 대상 파일의 버전이 요청과 일치하지 않습니다.' } }
+            const now = nowIso()
+            const entry = {
+                id: row.secure_id,
+                jar: row.target_file.replace(/\.jar\.enc$/i, '.jar'),
+                file: row.target_file,
+                version: meta.version,
+                sha256: crypto.createHash('sha256').update(payload).digest('hex'),
+                size: payload.length,
+                plainSize: plain.length,
+                updatedAt: now
+            }
+            manifest.files[manifest.files.indexOf(target)] = entry
+            manifest.generatedAt = now
+            manifest.files.sort((a, b) => String(a.id).localeCompare(String(b.id)))
+            writeSecureManifest(manifest, key)
+            db.prepare(`UPDATE secure_rollback_requests SET status = 'approved', reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ?, error = NULL WHERE id = ?`)
+                .run(me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            if (typeof audit === 'function') audit(me.name, 'secure_rollback_request_approve', null, { requestId: row.id, secureId: row.secure_id, targetVersion: row.target_version })
+            return { status: 200, payload: { ok: true, request: jsonSecureRollbackRequest(db.prepare('SELECT * FROM secure_rollback_requests WHERE id = ?').get(row.id)) } }
+        } catch (err) {
+            const now = nowIso()
+            db.prepare(`UPDATE secure_rollback_requests SET status = 'failed', error = ?, reviewed_by_id = ?, reviewed_by_name = ?, reviewed_at = ?, note = ? WHERE id = ?`)
+                .run(String(err.message || err), me.sub, me.name, now, String(note || '').trim() || null, row.id)
+            return { status: 500, payload: { ok: false, error: '보안 모드 롤백에 실패했습니다: ' + String(err.message || err) } }
+        }
     }
 
     function secureUpdate(me, body) {
@@ -431,7 +781,7 @@ function createModDeploy({ db, config, audit }) {
         }
         const target = (manifest.files || []).find((item) => item.id === secureId)
         if (!target) return { status: 404, payload: { ok: false, error: '보안 모드를 찾을 수 없습니다.' } }
-        const previousVersion = secureVersion(target.jar || target.file)
+        const previousVersion = secureEntryVersion(target)
         if (previousVersion && compareVersions(meta.version, previousVersion) <= 0) {
             return { status: 409, payload: { ok: false, error: `새 버전(${meta.version})이 현재 보안 모드 버전(${previousVersion})보다 높아야 합니다.` } }
         }
@@ -450,6 +800,7 @@ function createModDeploy({ db, config, audit }) {
                 ...target,
                 jar: safeName,
                 file: encName,
+                version: meta.version,
                 sha256: crypto.createHash('sha256').update(payload).digest('hex'),
                 size: payload.length,
                 plainSize: buffer.length,
@@ -585,6 +936,7 @@ function createModDeploy({ db, config, audit }) {
     }
 
     function versionHistory(modId) {
+        if (String(modId || '').startsWith('secure:')) return secureHistory(String(modId).slice('secure:'.length))
         const current = readDistribution()
         const module = findModule(current.server, modId)
         if (module == null) return { status: 404, payload: { ok: false, error: '배포 중인 모드를 찾을 수 없습니다.' } }
@@ -1230,7 +1582,8 @@ function createModDeploy({ db, config, audit }) {
         list, upload, approve, reject, installed, versionHistory,
         requestDelete, listDelete, approveDelete, rejectDelete,
         requestRollback, listRollback, approveRollback, rejectRollback,
-        secureUpdate
+        secureUpdate, secureUpdateRequest, listSecureUpdates, approveSecureUpdate, rejectSecureUpdate,
+        secureHistory, requestSecureRollback, listSecureRollbacks, approveSecureRollback, rejectSecureRollback
     }
 }
 

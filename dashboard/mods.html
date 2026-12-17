@@ -110,10 +110,11 @@
         <section class="panel active" id="secureUpdateSection" style="display:none;margin-top:18px">
             <div class="mods-head">
                 <h2>보안 모드 업데이트</h2>
-                <span class="muted">관리자 전용 · 즉시 반영</span>
+                <span class="muted">관리자 즉시 반영 · 개발자 승인 요청</span>
             </div>
             <p class="mods-note">
-                보안 모드 manifest의 특정 모드를 새 JAR로 교체합니다. 관리자만 사용할 수 있으며, 업로드 즉시 암호화·서명되어 반영됩니다.
+                보안 모드 manifest의 특정 모드를 새 JAR로 교체합니다. 관리자는 즉시 암호화·서명 반영하고,
+                개발자는 승인 요청을 보낼 수 있습니다.
             </p>
             <select id="secureTarget" class="secure-target"></select>
             <div class="dropzone" style="margin-top:10px">
@@ -126,6 +127,30 @@
             <textarea id="secureDescription" class="upload-desc" maxlength="2000" placeholder="보안 모드에서 수정된 내용을 작성해 주세요."></textarea>
             <div class="upload-desc-label">업데이트 내용을 입력해야 합니다.</div>
             <div class="mods-form-row"><span id="secureUploadStatus" class="status"></span></div>
+        </section>
+
+        <section class="panel active" style="margin-top:18px">
+            <div class="mods-head">
+                <h2>보안 모드 업데이트 요청</h2>
+                <span class="muted">관리자 승인 후 manifest에 반영됩니다</span>
+            </div>
+            <table class="mods-table">
+                <thead>
+                <tr>
+                    <th>파일</th>
+                    <th>보안 모드</th>
+                    <th>버전</th>
+                    <th>요청자</th>
+                    <th>요청 시각</th>
+                    <th>수정 내용</th>
+                    <th>상태</th>
+                    <th>처리</th>
+                </tr>
+                </thead>
+                <tbody id="secureUpdateRequestBody">
+                <tr><td colspan="8" class="empty">불러오는 중…</td></tr>
+                </tbody>
+            </table>
         </section>
 
         <section class="panel active" style="margin-top:18px">
@@ -193,6 +218,29 @@
                 </tr>
                 </thead>
                 <tbody id="rollbackBody">
+                <tr><td colspan="7" class="empty">불러오는 중…</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="panel active" style="margin-top:18px">
+            <div class="mods-head">
+                <h2>보안 모드 롤백 요청</h2>
+                <span class="muted">관리자 승인 후 보안 manifest 버전이 변경됩니다</span>
+            </div>
+            <table class="mods-table">
+                <thead>
+                <tr>
+                    <th>보안 모드</th>
+                    <th>변경</th>
+                    <th>요청자</th>
+                    <th>요청 시각</th>
+                    <th>사유</th>
+                    <th>상태</th>
+                    <th>처리</th>
+                </tr>
+                </thead>
+                <tbody id="secureRollbackBody">
                 <tr><td colspan="7" class="empty">불러오는 중…</td></tr>
                 </tbody>
             </table>

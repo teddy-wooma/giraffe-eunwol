@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], history: null, uploading: false, updateTarget: '', secureTarget: '', secureUploading: false };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], secureUpdateRequests: [], secureRollbackRequests: [], history: null, uploading: false, updateTarget: '', secureTarget: '', secureUploading: false };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -50,7 +50,9 @@
         const uploadPending = state.submissions.filter((item) => item.status === 'pending').length;
         const deletePending = state.deleteRequests.filter((item) => item.status === 'pending').length;
         const rollbackPending = state.rollbackRequests.filter((item) => item.status === 'pending').length;
-        const total = uploadPending + deletePending + rollbackPending;
+        const secureUpdatePending = state.secureUpdateRequests.filter((item) => item.status === 'pending').length;
+        const secureRollbackPending = state.secureRollbackRequests.filter((item) => item.status === 'pending').length;
+        const total = uploadPending + deletePending + rollbackPending + secureUpdatePending + secureRollbackPending;
         $('pendingSummary').textContent = total > 0 ? `승인 대기 ${total}개` : '';
     }
 
@@ -143,7 +145,9 @@
     }
 
     function loadAll() {
-        return loadRollbackRequests()
+        return loadSecureRollbackRequests()
+            .then(() => loadSecureUpdateRequests())
+            .then(() => loadRollbackRequests())
             .then(() => loadDeleteRequests())
             .then(() => loadInstalled())
             .then(() => loadSubmissions());
@@ -170,7 +174,10 @@
                 ? '<span class="state pending">삭제 요청 대기</span>'
                 : `<button class="action danger" data-delete-module="${escapeHtml(item.moduleId)}">삭제 요청</button>`;
             const action = item.secure
-                ? '<span class="muted">보안 모드</span>'
+                ? `<div class="sub-actions">
+                    <button class="action" data-history-module="${escapeHtml(item.modId)}">버전 내역</button>
+                    <span class="muted">삭제 불가</span>
+                </div>`
                 : `<div class="sub-actions">
                     <button class="action" data-history-module="${escapeHtml(item.modId)}">버전 내역</button>
                     ${deleteAction}
@@ -324,7 +331,7 @@
             if (item.current) action = '<span class="muted">현재 버전</span>';
             else if (!item.available) action = '<span class="muted">파일 없음</span>';
             else if (!item.rollbackable) action = '<span class="muted">이후 버전</span>';
-            else action = `<button class="action" data-rollback-mod="${escapeHtml(data.modId)}" data-rollback-version="${escapeHtml(item.version)}">롤백 요청</button>`;
+            else action = `<button class="action" data-rollback-mod="${escapeHtml(data.modId)}" data-rollback-version="${escapeHtml(item.version)}" data-rollback-secure="${data.secure ? '1' : ''}">롤백 요청</button>`;
             return `<tr>
                 <td>${escapeHtml(item.version)}</td>
                 <td>${item.current ? '<span class="state approved">현재</span>' : '이전'}</td>
@@ -340,21 +347,163 @@
                 if (reason == null) return;
                 button.disabled = true;
                 try {
-                    await api('/api/mod-deploy/rollback-requests', {
+                    const secure = button.dataset.rollbackSecure === '1';
+                    const modId = button.dataset.rollbackMod;
+                    await api(secure ? '/api/mod-deploy/secure-rollback-requests' : '/api/mod-deploy/rollback-requests', {
                         method: 'POST',
-                        body: JSON.stringify({
-                            modId: button.dataset.rollbackMod,
+                        body: JSON.stringify(secure ? {
+                            secureId: modId.replace(/^secure:/, ''),
+                            targetVersion: button.dataset.rollbackVersion,
+                            reason
+                        } : {
+                            modId,
                             targetVersion: button.dataset.rollbackVersion,
                             reason
                         })
                     });
                     await loadAll();
-                    await loadVersions(button.dataset.rollbackMod);
+                    await loadVersions(modId);
                 } catch (err) {
                     window.alert('롤백 요청 실패: ' + err.message);
                 }
             });
         });
+    }
+
+    function renderSecureUpdateRequests(data) {
+        state.secureUpdateRequests = data.requests || [];
+        updatePendingSummary();
+        const body = $('secureUpdateRequestBody');
+        if (state.secureUpdateRequests.length === 0) {
+            body.innerHTML = '<tr><td colspan="8" class="empty">보안 모드 업데이트 요청이 없습니다.</td></tr>';
+            return;
+        }
+        const admin = !!(state.me && state.me.isAdmin);
+        body.innerHTML = state.secureUpdateRequests.map((item) => {
+            let actions = '';
+            if (admin && ['pending', 'failed'].includes(item.status)) {
+                actions = `<div class="sub-actions">
+                    <button class="action primary" data-approve-secure-update="${escapeHtml(item.id)}">승인</button>
+                    <button class="action danger" data-reject-secure-update="${escapeHtml(item.id)}">거절</button>
+                </div>`;
+            } else {
+                actions = '<span class="muted">-</span>';
+            }
+            return `<tr>
+                <td>${escapeHtml(item.filename)}<div class="sub-id">${escapeHtml(item.id)}</div></td>
+                <td>${escapeHtml(item.name || item.secureId)}<div class="sub-id">${escapeHtml(item.secureId)}</div></td>
+                <td>${escapeHtml(item.version || '-')}</td>
+                <td>${escapeHtml(item.submittedBy && item.submittedBy.name ? item.submittedBy.name : '-')}</td>
+                <td>${escapeHtml(formatTime(item.submittedAt))}</td>
+                <td>${escapeHtml(item.description || '-')}</td>
+                <td><span class="state ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>${item.error ? `<div class="sub-note">${escapeHtml(item.error)}</div>` : ''}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join('');
+        body.querySelectorAll('[data-approve-secure-update]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('승인 메모 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/secure-update-requests/' + encodeURIComponent(button.dataset.approveSecureUpdate) + '/approve', { method: 'POST', body: JSON.stringify({ note }) });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('보안 모드 업데이트 승인 실패: ' + err.message);
+                    await loadAll();
+                }
+            });
+        });
+        body.querySelectorAll('[data-reject-secure-update]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('거절 사유 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/secure-update-requests/' + encodeURIComponent(button.dataset.rejectSecureUpdate) + '/reject', { method: 'POST', body: JSON.stringify({ note }) });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('보안 모드 업데이트 거절 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    async function loadSecureUpdateRequests() {
+        try {
+            const data = await api('/api/mod-deploy/secure-update-requests');
+            renderSecureUpdateRequests(data);
+        } catch (err) {
+            $('secureUpdateRequestBody').innerHTML = `<tr><td colspan="8" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
+    }
+
+    function renderSecureRollbackRequests(data) {
+        state.secureRollbackRequests = data.requests || [];
+        updatePendingSummary();
+        const body = $('secureRollbackBody');
+        if (state.secureRollbackRequests.length === 0) {
+            body.innerHTML = '<tr><td colspan="7" class="empty">보안 모드 롤백 요청이 없습니다.</td></tr>';
+            return;
+        }
+        const admin = !!(state.me && state.me.isAdmin);
+        body.innerHTML = state.secureRollbackRequests.map((item) => {
+            let actions = '';
+            if (admin && ['pending', 'failed'].includes(item.status)) {
+                actions = `<div class="sub-actions">
+                    <button class="action primary" data-approve-secure-rollback="${escapeHtml(item.id)}">승인</button>
+                    <button class="action danger" data-reject-secure-rollback="${escapeHtml(item.id)}">거절</button>
+                </div>`;
+            } else {
+                actions = '<span class="muted">-</span>';
+            }
+            return `<tr>
+                <td>${escapeHtml(item.name || item.secureId)}<div class="sub-id">${escapeHtml(item.secureId)}</div></td>
+                <td>${escapeHtml(item.fromVersion || '-')} → ${escapeHtml(item.targetVersion || '-')}</td>
+                <td>${escapeHtml(item.requestedBy && item.requestedBy.name ? item.requestedBy.name : '-')}</td>
+                <td>${escapeHtml(formatTime(item.requestedAt))}</td>
+                <td>${escapeHtml(item.reason || '-')}</td>
+                <td><span class="state ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>${item.error ? `<div class="sub-note">${escapeHtml(item.error)}</div>` : ''}</td>
+                <td>${actions}</td>
+            </tr>`;
+        }).join('');
+        body.querySelectorAll('[data-approve-secure-rollback]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('승인 메모 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/secure-rollback-requests/' + encodeURIComponent(button.dataset.approveSecureRollback) + '/approve', { method: 'POST', body: JSON.stringify({ note }) });
+                    await loadAll();
+                    if (state.history && state.history.secureId) await loadVersions('secure:' + state.history.secureId);
+                } catch (err) {
+                    window.alert('보안 모드 롤백 승인 실패: ' + err.message);
+                    await loadAll();
+                }
+            });
+        });
+        body.querySelectorAll('[data-reject-secure-rollback]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const note = window.prompt('거절 사유 (선택)', '');
+                if (note == null) return;
+                button.disabled = true;
+                try {
+                    await api('/api/mod-deploy/secure-rollback-requests/' + encodeURIComponent(button.dataset.rejectSecureRollback) + '/reject', { method: 'POST', body: JSON.stringify({ note }) });
+                    await loadAll();
+                } catch (err) {
+                    window.alert('보안 모드 롤백 거절 실패: ' + err.message);
+                }
+            });
+        });
+    }
+
+    async function loadSecureRollbackRequests() {
+        try {
+            const data = await api('/api/mod-deploy/secure-rollback-requests');
+            renderSecureRollbackRequests(data);
+        } catch (err) {
+            $('secureRollbackBody').innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(err.message)}</td></tr>`;
+        }
     }
 
     function renderRollbackRequests(data) {
@@ -521,11 +670,12 @@
 
     function renderSecureTargets() {
         const section = $('secureUpdateSection');
-        if (!(state.me && state.me.isAdmin)) {
+        if (!(state.me && (state.me.isAdmin || state.me.isDeveloper))) {
             section.style.display = 'none';
             return;
         }
         section.style.display = 'block';
+        $('secureUploadBtn').textContent = state.me.isAdmin ? '보안 모드 업데이트' : '보안 모드 업데이트 요청';
         const secure = state.installed.filter((item) => item.secure);
         if (!secure.some((item) => item.moduleId.replace(/^secure:/, '') === state.secureTarget)) {
             state.secureTarget = '';
@@ -556,14 +706,17 @@
         }
         state.secureUploading = true;
         updateSecureState();
-        $('secureUploadStatus').textContent = '보안 모드 업데이트 중…';
+        const admin = !!(state.me && state.me.isAdmin);
+        $('secureUploadStatus').textContent = admin ? '보안 모드 업데이트 중…' : '보안 모드 업데이트 승인 요청 중…';
         try {
             const contentBase64 = await readFileBase64(file);
-            const data = await api('/api/mod-deploy/secure-update', {
+            const data = await api(admin ? '/api/mod-deploy/secure-update' : '/api/mod-deploy/secure-update-requests', {
                 method: 'POST',
                 body: JSON.stringify({ secureId, filename: file.name, contentBase64, description })
             });
-            $('secureUploadStatus').textContent = `보안 모드 업데이트 완료: ${data.name || secureId} ${data.version || ''}`;
+            $('secureUploadStatus').textContent = admin
+                ? `보안 모드 업데이트 완료: ${data.name || secureId} ${data.version || ''}`
+                : `보안 모드 업데이트 요청을 보냈습니다: ${data.request && data.request.name ? data.request.name : secureId}`;
             $('secureFile').value = '';
             $('secureFileName').textContent = '선택한 보안 모드 JAR 없음';
             $('secureDescription').value = '';

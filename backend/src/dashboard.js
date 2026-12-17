@@ -354,7 +354,7 @@ function apiOverview() {
             online: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?', twoMinAgo),
             inGame: one('SELECT COUNT(*) AS c FROM game_sessions WHERE left_at IS NULL AND updated_at > ?', twoMinAgo),
             pending: one(`SELECT COUNT(*) AS c FROM approval_requests WHERE status IN ('pending', 'held')`),
-            modPending: one(`SELECT (SELECT COUNT(*) FROM mod_submissions WHERE status = 'pending') + (SELECT COUNT(*) FROM mod_delete_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM mod_rollback_requests WHERE status = 'pending') AS c`),
+            modPending: one(`SELECT (SELECT COUNT(*) FROM mod_submissions WHERE status = 'pending') + (SELECT COUNT(*) FROM mod_delete_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM mod_rollback_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM secure_update_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM secure_rollback_requests WHERE status = 'pending') AS c`),
             banned: one(`SELECT COUNT(*) AS c FROM users WHERE status = 'banned'`),
             todayUnique: one('SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE started_at >= ?', today),
             totalUsers: one("SELECT COUNT(*) AS c FROM users WHERE status != 'banned'")
@@ -1143,6 +1143,54 @@ function apiReports(limit = 100) {
             if (p === '/api/mod-deploy/secure-update' && req.method === 'POST') {
                 const body = await readBody(req, 40 * 1024 * 1024)
                 const result = modDeploy.secureUpdate(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p === '/api/mod-deploy/secure-update-requests' && req.method === 'GET') {
+                sendJson(res, 200, modDeploy.listSecureUpdates(me))
+                return true
+            }
+            if (p === '/api/mod-deploy/secure-update-requests' && req.method === 'POST') {
+                const body = await readBody(req, 40 * 1024 * 1024)
+                const result = modDeploy.secureUpdateRequest(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/secure-update-requests/') && p.endsWith('/approve') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/secure-update-requests/'.length, -'/approve'.length))
+                const body = await readBody(req)
+                const result = modDeploy.approveSecureUpdate(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/secure-update-requests/') && p.endsWith('/reject') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/secure-update-requests/'.length, -'/reject'.length))
+                const body = await readBody(req)
+                const result = modDeploy.rejectSecureUpdate(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p === '/api/mod-deploy/secure-rollback-requests' && req.method === 'GET') {
+                sendJson(res, 200, modDeploy.listSecureRollbacks(me))
+                return true
+            }
+            if (p === '/api/mod-deploy/secure-rollback-requests' && req.method === 'POST') {
+                const body = await readBody(req)
+                const result = modDeploy.requestSecureRollback(me, body)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/secure-rollback-requests/') && p.endsWith('/approve') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/secure-rollback-requests/'.length, -'/approve'.length))
+                const body = await readBody(req)
+                const result = modDeploy.approveSecureRollback(me, id, body.note)
+                sendJson(res, result.status, result.payload)
+                return true
+            }
+            if (p.startsWith('/api/mod-deploy/secure-rollback-requests/') && p.endsWith('/reject') && req.method === 'POST') {
+                const id = decodeURIComponent(p.slice('/api/mod-deploy/secure-rollback-requests/'.length, -'/reject'.length))
+                const body = await readBody(req)
+                const result = modDeploy.rejectSecureRollback(me, id, body.note)
                 sendJson(res, result.status, result.payload)
                 return true
             }
