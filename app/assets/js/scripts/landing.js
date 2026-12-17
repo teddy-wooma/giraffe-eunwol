@@ -1052,6 +1052,13 @@ async function dlAsync(login = true, slot = null) {
             logLaunch('LAUNCH', 'ProcessBuilder.build() 호출 — 게임 프로세스를 띄웁니다')
             if(slot != null) slotRuntime[slot].launchStarted = true
             proc = pb.build()
+            const gamePid = proc.pid
+            const notifyGameExit = () => {
+                try { require('electron').ipcRenderer.send('backend:gameExited', gamePid) } catch (_) { /* ignore */ }
+            }
+            try { require('electron').ipcRenderer.send('backend:gameStarted', gamePid) } catch (_) { /* ignore */ }
+            proc.on('close', notifyGameExit)
+            proc.on('error', notifyGameExit)
 
             // 여기서도 오류를 잡습니다. 핸들러가 없으면 조용히 실패해
             // 화면에는 '완료' 로만 남고 게임 창이 뜨지 않습니다.

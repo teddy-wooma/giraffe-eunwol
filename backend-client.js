@@ -14,7 +14,7 @@ const { ipcMain, app, BrowserWindow } = require('electron')
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-
+const childProcess = require('child_process')
 const DEFAULT_BASE_URL = 'https://eunwol.duckdns.org'
 const HEARTBEAT_INTERVAL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 10 * 1000
@@ -28,6 +28,7 @@ const state = {
     pendingToken: null,
     requestId: null,
     heartbeatTimer: null,
+    gamePids: new Set(),
     intentionalQuit: false
 }
 
@@ -453,6 +454,29 @@ function notifyRenderer(channel, payload) {
     }
 }
 
+function stopGameProcesses(reason) {
+    const pids = Array.from(state.gamePids || [])
+    if (state.gamePids != null) state.gamePids.clear()
+    for (const pid of pids) {
+        try {
+            if (process.platform === 'win32') {
+                childProcess.spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+                    windowsHide: true,
+                    stdio: 'ignore'
+                })
+            } else {
+                process.kill(pid, 'SIGKILL')
+            }
+        } catch (err) {
+            console.warn('[backend] game process stop failed:', pid, err.message)
+        }
+    }
+    if (pids.length > 0) {
+        console.warn(`[backend] game process stopped (${reason || 'unspecified'}): ${pids.length}`)
+    }
+    return pids.length
+}
+
 const slotHeartbeatTimers = new Map()
 
 function startSlotHeartbeat(token) {
@@ -483,6 +507,7 @@ function startHeartbeat() {
             })
             if (result.http === 403 && result.body != null && result.body.error != null) {
                 stopHeartbeat()
+                stopGameProcesses('banned')
                 notifyRenderer('backend:banned', {
                     reason: result.body.error.message || '마을원 자격이 종료되었습니다.'
                 })
@@ -693,6 +718,16 @@ async function currentSkinBase64(accessToken) {
 }
 
 function register() {
+    ipcMain.on('backend:gameStarted', (_event, pid) => {
+        const value = Number(pid)
+        if (Number.isInteger(value) && value > 0) state.gamePids.add(value)
+    })
+    ipcMain.on('backend:gameExited', (_event, pid) => {
+        const value = Number(pid)
+        if (Number.isInteger(value)) state.gamePids.delete(value)
+    })
+    ipcMain.handle('backend:killGame', () => ({ ok: true, killed: stopGameProcesses('renderer-request') }))
+
     ipcMain.handle('backend:sessionStart', async (_event, payload) => {
         const accessToken = payload && payload.accessToken
         if (!accessToken) {

@@ -209,6 +209,16 @@ function securityEvent(db, kind, severity, data) {
         })
         if (alreadyLogged) return recent.length > 0 ? recent[0].id : null
     }
+    // 밴 계정이 반복 호출할 때 디스코드/보안 로그가 폭주하지 않도록 한 사용자·종류당 24시간에 1건만 남긴다.
+    if (kind === 'banned_access' || kind === 'ban_evasion') {
+        const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+        const recent = data.uuid
+            ? db.prepare('SELECT id FROM security_events WHERE kind = ? AND uuid = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1').get(kind, data.uuid, cutoff)
+            : (data.nickname
+                ? db.prepare('SELECT id FROM security_events WHERE kind = ? AND nickname = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1').get(kind, data.nickname, cutoff)
+                : null)
+        if (recent) return recent.id
+    }
     const id = newId()
     db.prepare(
         `INSERT INTO security_events (id, kind, severity, uuid, nickname, ip, detail_json, acknowledged, notified, created_at)
@@ -1505,7 +1515,7 @@ function checkWhisperKey(req, config) {
  * - 없으면 기존 X-Whispers-Key 를 검사한다(신원 없음, 하위 호환).
  * - 둘 다 없거나 잘못되면 401.
  */
-function authenticateModRequest(ctx) {
+function authenticateModRequest(ctx, options = {}) {
     const { db, config } = ctx
     const tokenRaw = getBearer(ctx.req)
     const token = tokenRaw != null && String(tokenRaw).trim() !== '' ? tokenRaw : null
@@ -1536,7 +1546,7 @@ function authenticateModRequest(ctx) {
     if (user == null) {
         rejectToken('user_not_found', '토큰에 해당하는 사용자를 찾을 수 없습니다.')
     }
-    if (isBanned(db, user)) {
+    if (!options.allowBanned && isBanned(db, user)) {
         securityEvent(db, 'banned_access', 'high', {
             uuid: user.uuid,
             nickname: user.nickname,
@@ -1585,7 +1595,7 @@ function requireMember(db, groupId, nickname) {
 
 
 async function banStatus(ctx) {
-    const auth = authenticateModRequest(ctx)
+    const auth = authenticateModRequest(ctx, { allowBanned: true })
     const nickname = modAuthIdentity(auth, ctx.url.searchParams.get('nickname'))
     if (!nickname) return { status: 200, payload: { ok: true, banned: false } }
     const user = ctx.db.prepare('SELECT uuid, nickname, status FROM users WHERE lower(nickname) = lower(?)').get(nickname)

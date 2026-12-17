@@ -211,6 +211,11 @@ async function main() {
     assertError(res, 403, 'BANNED')
     console.log('[test] ban blocks heartbeat')
 
+    res = await call('GET', '/v1/bans/status?nickname=Tester', { token: modToken })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    assert.equal(res.json.banned, true)
+    console.log('[test] ban status is readable by the banned client')
+
     // 14) 해제 → 다시 정상
     res = await call('POST', `/v1/admin/users/${UUID}/unban`, { admin: true })
     assert.equal(res.status, 200, JSON.stringify(res.json))

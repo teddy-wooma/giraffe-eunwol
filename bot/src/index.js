@@ -891,12 +891,13 @@ const SILENT_SECURITY_KINDS = new Set(['session_inactive', 'mod_api_token_invali
 
 async function pollSecurityEvents() {
     try {
-        const res = await fetch(config.backendUrl + '/v1/admin/security?notified=0&limit=20', {
+        const res = await fetch(config.backendUrl + '/v1/admin/security?notified=0&limit=200', {
             headers: { Authorization: 'Bearer ' + config.adminKey }
         })
         if (!res.ok) return
         const data = await res.json()
         const ids = []
+        const groups = new Map()
         for (const ev of data.events || []) {
             if (forumChannel == null) break
             if (SILENT_SECURITY_KINDS.has(ev.kind)) {
@@ -904,6 +905,17 @@ async function pollSecurityEvents() {
                 ids.push(ev.id)
                 continue
             }
+            const key = `${ev.kind}|${ev.uuid || ev.nickname || ev.ip || 'unknown'}`
+            if (!groups.has(key)) groups.set(key, { first: ev, count: 0, ids: [] })
+            const group = groups.get(key)
+            group.count += 1
+            group.ids.push(ev.id)
+        }
+
+        let created = 0
+        for (const group of groups.values()) {
+            if (forumChannel == null || created >= 10) break
+            const ev = group.first
             let detail = {}
             try { detail = JSON.parse(ev.detail_json || '{}') } catch (_) {}
             const label = SECURITY_LABELS[ev.kind] || ev.kind
@@ -920,11 +932,15 @@ async function pollSecurityEvents() {
                     { name: '상세', value: JSON.stringify(detail).slice(0, 900) }
                 )
                 .setTimestamp(new Date(ev.created_at))
+            if (group.count > 1) {
+                embed.addFields({ name: '반복', value: `${group.count}건을 1건으로 묶음`, inline: true })
+            }
             await forumChannel.threads.create({
                 name: ('[보안] ' + label + ' - ' + (ev.nickname || '알 수 없음')).slice(0, 90),
                 message: { embeds: [embed] }
             })
-            ids.push(ev.id)
+            ids.push(...group.ids)
+            created += 1
         }
         if (ids.length > 0) {
             await fetch(config.backendUrl + '/v1/admin/security/notified', {
