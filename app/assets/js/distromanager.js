@@ -20,7 +20,7 @@ const ConfigManager = require('./configmanager')
 // back to the bundled copy whenever the download fails.
 // -----------------------------------------------------------------------------
 
-exports.REMOTE_DISTRO_URL = null
+exports.REMOTE_DISTRO_URL = 'https://eunwol.duckdns.org/launcher/distribution.json'
 
 
 const launcherDir = ConfigManager.getLauncherDirectory()
@@ -35,6 +35,9 @@ const bundledDistroPath = path.join(__dirname, '..', 'distribution.json')
 
 
 function syncBundledDistribution() {
+    // 원격 배포 인덱스를 쓰는 경우에는 마지막으로 받아둔 캐시를 유지한다.
+    // 번들 인덱스는 캐시가 없을 때만 초기값으로 사용한다.
+    if (useRemote && fs.existsSync(localDistroPath)) return
     if (!fs.existsSync(bundledDistroPath)) {
         console.error(`[Distribution] Bundled index is missing at ${bundledDistroPath}`)
         return
