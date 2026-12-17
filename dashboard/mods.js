@@ -1,5 +1,5 @@
 (function () {
-    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], secureUpdateRequests: [], secureRollbackRequests: [], history: null, uploading: false, updateTarget: '', secureTarget: '', secureUploading: false };
+    const state = { me: null, submissions: [], installed: [], deleteRequests: [], rollbackRequests: [], secureUpdateRequests: [], secureRollbackRequests: [], history: null, uploading: false, updateTarget: '', secureTarget: '', secureUploading: false, pendingToggles: {} };
     const $ = (id) => document.getElementById(id);
 
     function escapeHtml(value) {
@@ -54,6 +54,15 @@
         const secureRollbackPending = state.secureRollbackRequests.filter((item) => item.status === 'pending').length;
         const total = uploadPending + deletePending + rollbackPending + secureUpdatePending + secureRollbackPending;
         $('pendingSummary').textContent = total > 0 ? `승인 대기 ${total}개` : '';
+    }
+
+    function updateDeploySaveState() {
+        const count = Object.keys(state.pendingToggles || {}).length;
+        const button = $('saveDeployBtn');
+        if (button) {
+            button.disabled = count === 0;
+            button.textContent = count === 0 ? '배포 상태 저장' : `배포 상태 저장 (${count})`;
+        }
     }
 
     function renderSubmissions(data) {
@@ -144,6 +153,30 @@
         });
     }
 
+    async function saveDeployState() {
+        const entries = Object.entries(state.pendingToggles || {});
+        if (entries.length === 0) return;
+        const button = $('saveDeployBtn');
+        if (button) button.disabled = true;
+        const failed = {};
+        for (const [moduleId, enabled] of entries) {
+            try {
+                await api('/api/mod-deploy/toggle', {
+                    method: 'POST',
+                    body: JSON.stringify({ moduleId, enabled })
+                });
+            } catch (err) {
+                failed[moduleId] = enabled;
+            }
+        }
+        state.pendingToggles = failed;
+        await loadAll();
+        updateDeploySaveState();
+        if (Object.keys(failed).length > 0) {
+            window.alert('일부 배포 상태를 저장하지 못했습니다. 다시 저장해 주세요.');
+        }
+    }
+
     function loadAll() {
         return loadSecureRollbackRequests()
             .then(() => loadSecureUpdateRequests())
@@ -184,7 +217,8 @@
                     ${deleteAction}
                 </div>`;
             const source = item.secure ? '보안' : item.source === 'custom' ? '커스텀' : '외부';
-            const enabled = item.enabled !== false;
+            const hasPending = Object.prototype.hasOwnProperty.call(state.pendingToggles, item.moduleId);
+            const enabled = hasPending ? state.pendingToggles[item.moduleId] : item.enabled !== false;
             const admin = !!(state.me && state.me.isAdmin);
             return `<tr>
                 <td><input type="checkbox" data-toggle-module="${escapeHtml(item.moduleId)}" ${enabled ? 'checked' : ''} ${admin ? '' : 'disabled'} title="배포 상태 변경"></td>
@@ -219,24 +253,19 @@
             });
         });
         body.querySelectorAll('[data-toggle-module]').forEach((checkbox) => {
-            checkbox.addEventListener('change', async () => {
+            checkbox.addEventListener('change', () => {
+                const moduleId = checkbox.dataset.toggleModule;
+                const current = state.installed.find((item) => item.moduleId === moduleId);
+                const original = current ? current.enabled !== false : true;
                 const enabled = checkbox.checked;
-                checkbox.disabled = true;
-                try {
-                    await api('/api/mod-deploy/toggle', {
-                        method: 'POST',
-                        body: JSON.stringify({ moduleId: checkbox.dataset.toggleModule, enabled })
-                    });
-                    await loadAll();
-                } catch (err) {
-                    checkbox.checked = !enabled;
-                    checkbox.disabled = false;
-                    window.alert('배포 상태 변경 실패: ' + err.message);
-                }
+                if (enabled === original) delete state.pendingToggles[moduleId];
+                else state.pendingToggles[moduleId] = enabled;
+                updateDeploySaveState();
             });
         });
         renderUpdateTargets();
         renderSecureTargets();
+        updateDeploySaveState();
     }
 
     async function loadInstalled() {
@@ -855,6 +884,7 @@
     $('secureUploadBtn').addEventListener('click', uploadSecure);
     $('uploadBtn').addEventListener('click', upload);
     $('refreshBtn').addEventListener('click', loadAll);
+    $('saveDeployBtn').addEventListener('click', saveDeployState);
     $('historyClose').addEventListener('click', () => {
         $('historySection').style.display = 'none';
     });
