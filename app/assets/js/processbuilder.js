@@ -345,7 +345,7 @@ class ProcessBuilder {
         pbSanitizeArgs(loggableArgs).forEach((a, i) => pbLog('ARGS', '  [' + i + '] ' + a))
 
         const env = { ...process.env }
-        if(this.modToken){ env.EUNWOL_MOD_TOKEN = this.modToken }
+        if(this.modToken){ env.EUNWOL_MOD_TOKEN = this.modToken; env.EUNWOL_TRADE_TOKEN = this.modToken }
         if(this.launcherVersion){ env.EUNWOL_LAUNCHER_VERSION = this.launcherVersion }
         if(this.modRefreshToken){ env.EUNWOL_MOD_REFRESH = this.modRefreshToken }
         if(this.apiBaseUrl){ env.EUNWOL_API_URL = this.apiBaseUrl }

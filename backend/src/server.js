@@ -2506,6 +2506,17 @@ async function adminOverview(ctx) {
 // 라우팅
 // -----------------------------------------------------------------------------
 
+function tradeAuth(handler) {
+    return (ctx) => handler({ ...ctx, auth: authenticateModRequest(ctx) })
+}
+
+function tradeDual(modernHandler, legacyHandler) {
+    return (ctx) => {
+        const modernRequest = ctx.req.headers['idempotency-key'] != null || getBearer(ctx.req) != null
+        return modernRequest ? tradeAuth(modernHandler)(ctx) : legacyHandler(ctx)
+    }
+}
+
 const routes = [
     ['POST', /^\/v1\/launcher\/session\/start$/, launcherSessionStart, false],
     ['POST', /^\/v1\/support\/report$/, supportReport, false],
@@ -2571,10 +2582,16 @@ const routes = [
     ['GET', /^\/api\/v1\/prices$/, apiCalcPrices, false],
     ['POST', /^\/api\/v1\/prices\/refresh$/, apiCalcRefresh, false],
     ['GET', /^\/api\/v1\/trade\/missions$/, tradeMissions.list, false],
-    ['POST', /^\/api\/v1\/trade\/missions$/, tradeMissions.create, false],
-    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/accept$/, tradeMissions.accept, false],
-    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/cancel$/, tradeMissions.cancel, false],
-    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/complete$/, tradeMissions.complete, false],
+    ['POST', /^\/api\/v1\/trade\/missions$/, tradeDual(tradeMissions.createCommand, tradeMissions.create), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/period$/, tradeAuth(tradeMissions.createPeriod), false],
+    ['GET', /^\/api\/v1\/trade\/missions\/sync$/, tradeAuth(tradeMissions.sync), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/accept$/, tradeDual(tradeMissions.acceptModern, tradeMissions.accept), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/cancel$/, tradeDual(tradeMissions.cancelModern, tradeMissions.cancel), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/abandon$/, tradeAuth(tradeMissions.abandon), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/complete$/, tradeDual(tradeMissions.completeModern, tradeMissions.complete), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/allocations\/([^/]+)\/cancel$/, tradeAuth(tradeMissions.cancelAllocation), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/allocations\/([^/]+)\/abandon$/, tradeAuth(tradeMissions.abandonAllocation), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/allocations\/([^/]+)\/complete$/, tradeAuth(tradeMissions.completeAllocation), false],
     ['GET', /^\/api\/v1\/admin\/trade\/missions$/, tradeMissions.adminList, true],
     ['GET', /^\/api\/v1\/admin\/trade\/missions\/([^/]+)$/, tradeMissions.adminGet, true],
     ['POST', /^\/api\/v1\/admin\/trade\/missions$/, tradeMissions.adminCreate, true],
@@ -2734,12 +2751,14 @@ function buildServer({ db, config }) {
         } catch (err) {
             if (err instanceof ApiError) {
                 sendJson(res, err.status, {
+                    ok: false,
                     error: { code: err.code, message: err.message },
                     traceId: requestId
                 }, requestId)
             } else {
                 console.error('[eunwol] 처리되지 않은 오류:', err)
                 sendJson(res, 500, {
+                    ok: false,
                     error: { code: 'INTERNAL', message: '서버 오류가 발생했습니다.' },
                     traceId: requestId
                 }, requestId)
