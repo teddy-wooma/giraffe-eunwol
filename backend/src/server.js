@@ -2588,6 +2588,7 @@ const routes = [
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/accept$/, tradeDual(tradeMissions.acceptModern, tradeMissions.accept), false],
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/cancel$/, tradeDual(tradeMissions.cancelModern, tradeMissions.cancel), false],
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/abandon$/, tradeAuth(tradeMissions.abandon), false],
+    ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/withdraw$/, tradeAuth(tradeMissions.withdraw), false],
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/complete$/, tradeDual(tradeMissions.completeModern, tradeMissions.complete), false],
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/allocations\/([^/]+)\/cancel$/, tradeAuth(tradeMissions.cancelAllocation), false],
     ['POST', /^\/api\/v1\/trade\/missions\/([^/]+)\/allocations\/([^/]+)\/abandon$/, tradeAuth(tradeMissions.abandonAllocation), false],

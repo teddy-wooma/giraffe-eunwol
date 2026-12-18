@@ -1,4 +1,4 @@
-﻿'use strict'
+'use strict'
 
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -81,6 +81,22 @@ async function main() {
     res = await call('POST', '/api/v1/trade/missions', { token: modToken, key: key1, body: { ...standardBody, count: 2 } })
     assert.equal(res.status, 409, JSON.stringify(res.json))
     assert.equal(res.json.error.code, 'IDEMPOTENCY_CONFLICT')
+
+    const keyWithdraw = '55555555-5555-4555-8555-555555555555'
+    res = await call('POST', `/api/v1/trade/missions/${standardId}/withdraw`, {
+        token: modToken,
+        key: keyWithdraw,
+        body: { ...actor, clientJob: '요리사', jobSource: 'profile' }
+    })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    assert.equal(res.json.mission.status, 'CANCELLED')
+    res = await call('POST', `/api/v1/trade/missions/${standardId}/withdraw`, {
+        token: modToken,
+        key: keyWithdraw,
+        body: { ...actor, clientJob: '요리사', jobSource: 'profile' }
+    })
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    assert.equal(res.json.mission.status, 'CANCELLED')
 
     const key2 = '22222222-2222-4222-8222-222222222222'
     res = await call('POST', '/api/v1/trade/missions/period', {

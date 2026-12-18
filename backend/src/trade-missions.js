@@ -98,11 +98,29 @@ function ensureTables(db) {
         ['completed_count', 'INTEGER NOT NULL DEFAULT 0'],
         ['available_count', 'INTEGER'],
         ['expires_at', 'TEXT'],
-        ['duration_minutes', 'INTEGER']
+        ['duration_minutes', 'INTEGER'],
+        ['created_by_uuid', 'TEXT'],
+        ['created_by_name', 'TEXT']
     ]
     for (const [name, definition] of columns) {
         try { db.exec(`ALTER TABLE trade_missions ADD COLUMN ${name} ${definition}`) } catch (_) { /* already exists */ }
     }
+    try {
+        db.exec(`UPDATE trade_missions
+            SET created_by_uuid = (
+                SELECT actor_uuid FROM trade_mission_events e
+                WHERE e.mission_id = trade_missions.id AND e.action = 'CREATE'
+                ORDER BY e.id ASC LIMIT 1
+            )
+            WHERE created_by_uuid IS NULL`)
+        db.exec(`UPDATE trade_missions
+            SET created_by_name = (
+                SELECT actor_name FROM trade_mission_events e
+                WHERE e.mission_id = trade_missions.id AND e.action = 'CREATE'
+                ORDER BY e.id ASC LIMIT 1
+            )
+            WHERE created_by_name IS NULL`)
+    } catch (_) { /* event table may not exist on first migration */ }
     db.exec(`
         CREATE INDEX IF NOT EXISTS idx_trade_missions_type ON trade_missions(type, status);
         CREATE TABLE IF NOT EXISTS trade_mission_allocations (
@@ -337,6 +355,13 @@ function createService(db) {
         return { actor: { uuid: auth.user.uuid, name: auth.nickname || auth.user.nickname || rawName } }
     }
 
+    function diagnostics(body) {
+        const out = {}
+        if (body && body.clientJob != null) out.clientJob = String(body.clientJob).slice(0, 80)
+        if (body && body.jobSource != null) out.jobSource = String(body.jobSource).slice(0, 80)
+        return out
+    }
+
     function recordEvent(missionId, allocationId, actor, action, completedCount, detail) {
         db.prepare(`INSERT INTO trade_mission_events
             (mission_id, allocation_id, actor_uuid, actor_name, action, completed_count, detail_json, created_at)
@@ -473,9 +498,9 @@ function createService(db) {
         const now = new Date().toISOString()
         const id = nextMissionId(db)
         db.prepare(`INSERT INTO trade_missions
-            (id, type, source, priority, category, item, grade, price, count, unit, status, completed_count, created_at, updated_at)
-            VALUES (?, 'STANDARD', 'COMMAND', 0, ?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?)`)
-            .run(id, input.category, input.item, input.grade, input.price, input.count, input.unit, now, now)
+            (id, type, source, priority, category, item, grade, price, count, unit, status, completed_count, created_by_uuid, created_by_name, created_at, updated_at)
+            VALUES (?, 'STANDARD', 'COMMAND', 0, ?, ?, ?, ?, ?, ?, 'OPEN', 0, ?, ?, ?, ?)`)
+            .run(id, input.category, input.item, input.grade, input.price, input.count, input.unit, actor.uuid, actor.name, now, now)
         recordEvent(id, null, actor, 'CREATE', 0, { count: input.count, unit: input.unit, item: input.item, grade: input.grade })
         return { status: 201, payload: { ok: true, mission: jsonMission(getMission(db, id), db) } }
     }
@@ -509,9 +534,9 @@ function createService(db) {
         const id = nextMissionId(db)
         db.prepare(`INSERT INTO trade_missions
             (id, type, source, priority, category, item, grade, price, count, unit, status,
-             available_count, completed_count, expires_at, duration_minutes, created_at, updated_at)
-            VALUES (?, 'PERIOD', 'COMMAND', 0, ?, ?, ?, ?, ?, '개', 'OPEN', ?, 0, ?, ?, ?, ?)`)
-            .run(id, resolved.category, resolved.item, resolved.grade, resolved.baseAmount, count, count, expiresAt, duration, now, now)
+             available_count, completed_count, expires_at, duration_minutes, created_by_uuid, created_by_name, created_at, updated_at)
+            VALUES (?, 'PERIOD', 'COMMAND', 0, ?, ?, ?, ?, ?, '개', 'OPEN', ?, 0, ?, ?, ?, ?, ?, ?)`)
+            .run(id, resolved.category, resolved.item, resolved.grade, resolved.baseAmount, count, count, expiresAt, duration, actor.uuid, actor.name, now, now)
         recordEvent(id, null, actor, 'CREATE', 0, { count, durationMinutes: duration, item: resolved.item, grade: resolved.grade })
         return { status: 201, payload: { ok: true, mission: jsonMission(getMission(db, id), db) } }
     }
@@ -543,10 +568,11 @@ function createService(db) {
             const status = periodStatus({ ...row, available_count: available }, allocations, now)
             db.prepare('UPDATE trade_missions SET available_count = ?, status = ?, updated_at = ? WHERE id = ?')
                 .run(available, status, now, row.id)
-            recordEvent(row.id, allocationId, actor, 'ACCEPT', count, { count })
+            recordEvent(row.id, allocationId, actor, 'ACCEPT', count, { count, ...diagnostics(ctx.body) })
             return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
         }
         if (row.status === 'COMPLETED') return failApi(409, 'MISSION_COMPLETED', '이미 완료된 미션입니다.')
+        if (row.status === 'CANCELLED') return failApi(409, 'MISSION_CANCELLED', '취소된 미션입니다.')
         if (row.status === 'EXPIRED') return failApi(409, 'MISSION_EXPIRED', '만료된 미션입니다.')
         if (row.status === 'ACCEPTED') {
             if (row.accepted_by_uuid === actor.uuid) return { status: 200, payload: { ok: true, mission: jsonMission(row, db) } }
@@ -558,7 +584,7 @@ function createService(db) {
         db.prepare(`UPDATE trade_missions
             SET status = 'ACCEPTED', accepted_by_uuid = ?, accepted_by_name = ?, accepted_at = ?, updated_at = ?
             WHERE id = ? AND status = 'OPEN'`).run(actor.uuid, actor.name, now, now, row.id)
-        recordEvent(row.id, null, actor, 'ACCEPT', 0, {})
+        recordEvent(row.id, null, actor, 'ACCEPT', 0, diagnostics(ctx.body))
         return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
     }
 
@@ -570,12 +596,13 @@ function createService(db) {
         if (row == null) return failApi(404, 'MISSION_NOT_FOUND', '미션을 찾을 수 없습니다.')
         if (row.type === 'PERIOD') return failApi(409, 'USE_ALLOCATION_ENDPOINT', '기간제 의뢰는 배정 취소 API를 사용해 주세요.')
         if (row.status === 'COMPLETED') return failApi(409, 'MISSION_COMPLETED', '이미 완료된 미션입니다.')
+        if (row.status === 'CANCELLED') return failApi(409, 'MISSION_CANCELLED', '취소된 미션입니다.')
         if (row.status === 'OPEN') return { status: 200, payload: { ok: true, mission: jsonMission(row, db) } }
         if (row.accepted_by_uuid !== actor.uuid) return failApi(403, 'FORBIDDEN_ACTOR', '현재 수락자만 취소할 수 있습니다.')
         const now = new Date().toISOString()
         db.prepare(`UPDATE trade_missions SET status = 'OPEN', accepted_by_uuid = NULL, accepted_by_name = NULL,
             accepted_at = NULL, updated_at = ? WHERE id = ?`).run(now, row.id)
-        recordEvent(row.id, null, actor, 'CANCEL', 0, {})
+        recordEvent(row.id, null, actor, 'CANCEL', 0, diagnostics(ctx.body))
         return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
     }
 
@@ -587,6 +614,7 @@ function createService(db) {
         if (row == null) return failApi(404, 'MISSION_NOT_FOUND', '미션을 찾을 수 없습니다.')
         if (row.type === 'PERIOD') return failApi(409, 'USE_ALLOCATION_ENDPOINT', '기간제 의뢰는 배정 완료 API를 사용해 주세요.')
         if (row.status === 'COMPLETED') return failApi(409, 'MISSION_COMPLETED', '이미 완료된 미션입니다.')
+        if (row.status === 'CANCELLED') return failApi(409, 'MISSION_CANCELLED', '취소된 미션입니다.')
         if (row.status === 'EXPIRED') return failApi(409, 'MISSION_EXPIRED', '만료된 미션입니다.')
         const job = playerJob(db, actor.uuid)
         if (job == null || job !== HANDLER_BY_CATEGORY[row.category]) {
@@ -596,7 +624,7 @@ function createService(db) {
         db.prepare(`UPDATE trade_missions
             SET status = 'COMPLETED', completed_by_uuid = ?, completed_by_name = ?, completed_at = ?, updated_at = ?
             WHERE id = ? AND status IN ('OPEN', 'ACCEPTED')`).run(actor.uuid, actor.name, now, now, row.id)
-        recordEvent(row.id, null, actor, 'COMPLETE', Number(row.count), {})
+        recordEvent(row.id, null, actor, 'COMPLETE', Number(row.count), diagnostics(ctx.body))
         return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
     }
 
@@ -607,6 +635,7 @@ function createService(db) {
         const row = getMission(db, ctx.params[0])
         if (row == null) return failApi(404, 'MISSION_NOT_FOUND', '미션을 찾을 수 없습니다.')
         if (row.type === 'PERIOD') return failApi(409, 'USE_ALLOCATION_ENDPOINT', '기간제 의뢰는 배정 포기 API를 사용해 주세요.')
+        if (row.status === 'CANCELLED') return failApi(409, 'MISSION_CANCELLED', '취소된 미션입니다.')
         if (row.status !== 'ACCEPTED' || row.accepted_by_uuid !== actor.uuid) {
             return failApi(403, 'FORBIDDEN_ACTOR', '현재 수락자만 중도포기할 수 있습니다.')
         }
@@ -625,8 +654,33 @@ function createService(db) {
             .run(completed ? 'COMPLETED' : 'OPEN', remaining, totalCompleted,
                 completed ? actor.uuid : null, completed ? actor.name : null, null,
                 completed ? actor.uuid : null, completed ? actor.name : null, completed ? now : null, now, row.id)
-        recordEvent(row.id, null, actor, 'ABANDON', completedCount, { completedCount, remaining })
+        recordEvent(row.id, null, actor, 'ABANDON', completedCount, { completedCount, remaining, ...diagnostics(ctx.body) })
         return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
+    }
+
+    function withdrawInner(ctx) {
+        const runtime = modernActor(ctx)
+        if (runtime.error) return runtime.error
+        const actor = runtime.actor
+        const row = getMission(db, ctx.params[0])
+        if (row == null) return failApi(404, 'MISSION_NOT_FOUND', '미션을 찾을 수 없습니다.')
+        if (row.type === 'PERIOD') return failApi(409, 'USE_ALLOCATION_ENDPOINT', '기간제 의뢰는 이 경로에서 취소할 수 없습니다.')
+        if (row.status !== 'OPEN') return failApi(409, 'MISSION_NOT_OPEN', '미수락 OPEN 상태의 의뢰만 등록 취소할 수 있습니다.')
+        const job = playerJob(db, actor.uuid)
+        const isCreator = row.created_by_uuid != null && normalizeUuid(row.created_by_uuid) === normalizeUuid(actor.uuid)
+        const isHandler = job != null && job === HANDLER_BY_CATEGORY[row.category]
+        if (!isCreator && !isHandler) {
+            return failApi(403, 'FORBIDDEN_ACTOR', '등록자 또는 담당 직업만 의뢰를 취소할 수 있습니다.')
+        }
+        const now = new Date().toISOString()
+        db.prepare(`UPDATE trade_missions SET status = 'CANCELLED', updated_at = ?
+            WHERE id = ? AND status = 'OPEN'`).run(now, row.id)
+        const updated = getMission(db, row.id)
+        if (updated == null || updated.status !== 'CANCELLED') {
+            return failApi(409, 'MISSION_CONFLICT', '의뢰 상태가 변경되었습니다.')
+        }
+        recordEvent(row.id, null, actor, 'WITHDRAW', 0, diagnostics(ctx.body))
+        return { status: 200, payload: { ok: true, mission: jsonMission(updated, db) } }
     }
 
     function allocationActionInner(ctx, action) {
@@ -656,7 +710,7 @@ function createService(db) {
         const status = periodStatus({ ...row, available_count: available, completed_count: completed }, allocations, now)
         db.prepare(`UPDATE trade_missions SET available_count = ?, completed_count = ?, status = ?, updated_at = ? WHERE id = ?`)
             .run(available, completed, status, now, row.id)
-        recordEvent(row.id, allocation.id, actor, action, completedAdd, { completedCount: completedAdd, returned, allocationCount })
+        recordEvent(row.id, allocation.id, actor, action, completedAdd, { completedCount: completedAdd, returned, allocationCount, ...diagnostics(ctx.body) })
         return { status: 200, payload: { ok: true, mission: jsonMission(getMission(db, row.id), db) } }
     }
 
@@ -687,6 +741,7 @@ function createService(db) {
     async function cancelModern(ctx) { return runIdempotent(ctx, () => cancelInner(ctx)) }
     async function completeModern(ctx) { return runIdempotent(ctx, () => completeInner(ctx)) }
     async function abandonModern(ctx) { return runIdempotent(ctx, () => abandonInner(ctx)) }
+    async function withdrawModern(ctx) { return runIdempotent(ctx, () => withdrawInner(ctx)) }
     async function cancelAllocation(ctx) { return runIdempotent(ctx, () => allocationActionInner(ctx, 'CANCEL')) }
     async function abandonAllocation(ctx) { return runIdempotent(ctx, () => allocationActionInner(ctx, 'ABANDON')) }
     async function completeAllocation(ctx) { return runIdempotent(ctx, () => allocationActionInner(ctx, 'COMPLETE')) }
@@ -736,9 +791,9 @@ function createService(db) {
         const id = nextMissionId(db)
         const price = Math.round(resolved.baseAmount * UNIT_MULTIPLIER[unit])
         db.prepare(`INSERT INTO trade_missions
-            (id, category, item, grade, price, count, unit, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)`)
-            .run(id, resolved.category, resolved.item, resolved.grade, price, count, unit, now, now)
+            (id, category, item, grade, price, count, unit, status, created_by_uuid, created_by_name, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)`)
+            .run(id, resolved.category, resolved.item, resolved.grade, price, count, unit, actor.uuid, actor.name, now, now)
         return { status: 201, payload: { ok: true, mission: jsonMission(getMission(db, id), db) } }
     }
 
@@ -856,7 +911,7 @@ function createService(db) {
     async function adminList(ctx) {
         const status = ctx.url.searchParams.get('status')
         const category = ctx.url.searchParams.get('category')
-        if (status != null && status !== '' && !['OPEN', 'ACCEPTED', 'COMPLETED', 'EXPIRED'].includes(status)) {
+        if (status != null && status !== '' && !['OPEN', 'ACCEPTED', 'COMPLETED', 'EXPIRED', 'CANCELLED'].includes(status)) {
             return fail(400, 'status가 올바르지 않습니다.', 'BAD_STATUS')
         }
         if (category != null && category !== '' && normalizeCategory(category) == null) {
@@ -923,7 +978,7 @@ function createService(db) {
     return {
         list, create, accept, cancel, complete,
         sync: sync,
-        createCommand, createPeriod, acceptModern, cancelModern, completeModern, abandonModern,
+        createCommand, createPeriod, acceptModern, cancelModern, completeModern, abandonModern, withdrawModern,
         cancelAllocation, abandonAllocation, completeAllocation,
         adminList, adminGet, adminCreate, adminUpdate, adminDelete
     }
@@ -947,6 +1002,7 @@ module.exports = {
     cancelModern: (ctx) => serviceFor(ctx.db).cancelModern(ctx),
     completeModern: (ctx) => serviceFor(ctx.db).completeModern(ctx),
     abandon: (ctx) => serviceFor(ctx.db).abandonModern(ctx),
+    withdraw: (ctx) => serviceFor(ctx.db).withdrawModern(ctx),
     cancelAllocation: (ctx) => serviceFor(ctx.db).cancelAllocation(ctx),
     abandonAllocation: (ctx) => serviceFor(ctx.db).abandonAllocation(ctx),
     completeAllocation: (ctx) => serviceFor(ctx.db).completeAllocation(ctx),
