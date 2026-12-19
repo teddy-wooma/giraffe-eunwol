@@ -15,6 +15,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const childProcess = require('child_process')
+const { cleanupBarkanResourcePacks } = require('./app/assets/js/scripts/barkan-cleanup')
 const DEFAULT_BASE_URL = 'https://eunwol.duckdns.org'
 const HEARTBEAT_INTERVAL_MS = 30 * 1000
 const REQUEST_TIMEOUT_MS = 10 * 1000
@@ -847,6 +848,10 @@ function register() {
 
     ipcMain.handle('backend:buildGiraffePack', async (_event, instanceDir) => {
         try {
+            const barkanCleanup = cleanupBarkanResourcePacks(instanceDir)
+            if (barkanCleanup.removed.length > 0 || barkanCleanup.optionsChanged) {
+                console.log('[backend] barkan resourcepack cleaned:', JSON.stringify(barkanCleanup))
+            }
             const capturePath = path.join(instanceDir, 'config', 'eunwol-resourcepack.json')
             if (!fs.existsSync(capturePath)) return { ok: true, built: false, reason: 'no_capture' }
             const capture = JSON.parse(fs.readFileSync(capturePath, 'utf8'))
