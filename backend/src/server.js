@@ -44,7 +44,7 @@ function loadConfig(env = process.env) {
     whispersKey: env.WHISPERS_KEY || '',
     whispersDir: env.WHISPERS_DIR || '/var/lib/eunwol/whispers',
         minLauncherVersion: env.MIN_LAUNCHER_VERSION || '0.0.0',
-        serverAddress: env.SERVER_ADDRESS || 'wooma.kro.kr',
+        serverAddress: env.SERVER_ADDRESS || 'giraffemc.com',
         serverPort: Number(env.SERVER_PORT || 25565),
         devAllowFakeToken: env.DEV_ALLOW_FAKE_TOKEN === '1',
         discordClientId: env.DISCORD_CLIENT_ID || '',
