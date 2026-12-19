@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 은월계산모드 백엔드 API
-  version: 1.1.0
+  version: 1.2.0
   description: 모드에서 직업 정보와 순이익 순위를 조회하는 HTTP API
 servers:
   - url: https://eunwol.duckdns.org
@@ -52,7 +52,7 @@ paths:
               $ref: '#/components/schemas/RankRequest'
       responses:
         '200':
-          description: 순이익 상위 5개
+          description: 순이익 상위 5개 (includeAll이면 전체 계산 배열 포함)
           content:
             application/json:
               schema:
@@ -179,6 +179,9 @@ components:
             additionalProperties:
               type: number
           description: 재료 구매가 덮어쓰기 {"재료":{"등급":가격}}
+        includeAll:
+          type: boolean
+          description: true이면 withoutPotionAll, withPotionAll 전체 계산 결과를 함께 반환
     InventoryItem:
       type: object
       required: [name, count]
@@ -201,6 +204,16 @@ components:
           $ref: '#/components/schemas/RankSet'
         withPotion:
           $ref: '#/components/schemas/RankSet'
+        withoutPotionAll:
+          type: array
+          description: includeAll=true일 때만 존재하는 물약 미사용 전체 계산 결과
+          items:
+            $ref: '#/components/schemas/RankAllItem'
+        withPotionAll:
+          type: array
+          description: includeAll=true일 때만 존재하는 물약 사용 전체 계산 결과
+          items:
+            $ref: '#/components/schemas/RankAllItem'
         pricesUpdatedAt:
           type: [string, 'null']
         pricesFetchedAt:
@@ -232,6 +245,20 @@ components:
         hourly: { type: number }
         craftable: { type: boolean }
         status: { type: string }
+    RankAllItem:
+      type: object
+      required: [rank, product, profit, cost, revenue, quantity, minutes, hourly, craftable, status]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        product: { type: string }
+        profit: { type: [number, 'null'] }
+        cost: { type: number }
+        revenue: { type: [number, 'null'] }
+        quantity: { type: number }
+        minutes: { type: number }
+        hourly: { type: [number, 'null'] }
+        craftable: { type: boolean }
+        status: { type: string, enum: [계산 완료, 시세 없음] }
     MaterialPrice:
       type: object
       properties:

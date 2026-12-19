@@ -107,7 +107,8 @@ curl -X POST https://eunwol.duckdns.org/api/v1/calc/rank \
   ],
   "materialPrices": {
     "레몬": { "희귀": 8 }
-  }
+  },
+  "includeAll": true
 }
 ```
 
@@ -122,6 +123,7 @@ curl -X POST https://eunwol.duckdns.org/api/v1/calc/rank \
 | `uuid`, `player` | | 플레이어 식별 |
 | `inventory[]` | | `name`, `grade`, `count` — `craftable` 표시용 |
 | `materialPrices` | | 재료 구매가 덮어쓰기. `{"재료":{"등급":가격}}` 형식 (모드의 구매 시세 최신화 버튼이 전송) |
+| `includeAll` | | `true`이면 `withoutPotionAll`, `withPotionAll`에 전체 계산 결과를 추가로 반환 |
 
 ### 응답
 
@@ -149,6 +151,8 @@ curl -X POST https://eunwol.duckdns.org/api/v1/calc/rank \
     ]
   },
   "withPotion": { "items": [] },
+  "withoutPotionAll": [],
+  "withPotionAll": [],
   "pricesUpdatedAt": "2026-12-15 00:00:02",
   "pricesFetchedAt": "2026-12-14T17:04:58.072Z",
   "materialUpdatedAt": null,
@@ -164,6 +168,8 @@ curl -X POST https://eunwol.duckdns.org/api/v1/calc/rank \
 | `job`, `level`, `tool`, `tier` | | 패널 헤더 표시 (`Lv.25 · 17강화 · 2차`) |
 | `withoutPotion` | object | **직업 물약 미사용** 순이익 상위 5개 |
 | `withPotion` | object | **직업 물약 사용** 상위 5개 |
+| `withoutPotionAll` | array | `includeAll: true`일 때만 존재. 물약 미사용 전체 계산 결과 |
+| `withPotionAll` | array | `includeAll: true`일 때만 존재. 물약 사용 전체 계산 결과 |
 | `pricesUpdatedAt` | string \| null | 완성품 판매가 피드의 갱신 시각 |
 | `pricesFetchedAt` | string \| null | 백엔드가 판매가를 가져온 시각 |
 | `materialUpdatedAt` | string \| null | 재료 구매가 갱신 시각 (**현재 null**) |
@@ -173,16 +179,34 @@ curl -X POST https://eunwol.duckdns.org/api/v1/calc/rank \
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `rank` | number | 순위 (1~5) |
+| `rank` | number | 순위 (`items`는 1~5, `*All`은 1~전체) |
 | `product` | string | 품목 이름 |
-| `profit` | number | **순이익** |
+| `profit` | number \| null | **순이익**. `*All`에서 시세가 없으면 `null` |
 | `cost` | number | 원가 |
-| `revenue` | number | 기대 매출 |
+| `revenue` | number \| null | 기대 매출. 시세가 없으면 `null` |
 | `quantity` | number | 1회 기대 생산량 (개당/세트/셜커 계산에 사용) |
 | `minutes` | number | 1회 제작 시간(분) |
-| `hourly` | number | 시간당 순이익 |
+| `hourly` | number \| null | 시간당 순이익. 시세가 없으면 `null` |
 | `craftable` | boolean | 인벤에 재료가 충분한지 (`inventory` 미전송 시 false) |
-| `status` | string | `계산 완료` 등 |
+| `status` | string | `계산 완료` 또는 `시세 없음` |
+
+### `includeAll`
+
+요청에 `"includeAll": true`를 보내면 기존 `withoutPotion.items`, `withPotion.items`는 그대로 두고 다음 두 배열을 추가로 반환합니다.
+
+```json
+{
+  "withoutPotionAll": [
+    { "rank": 1, "product": "...", "profit": 1400, "cost": 196, "revenue": 1596, "quantity": 6, "minutes": 0.75, "hourly": 112701, "craftable": false, "status": "계산 완료" }
+  ],
+  "withPotionAll": []
+}
+```
+
+- 두 배열은 각각 전체 품목을 담고, 순이익 내림차순으로 정렬합니다.
+- 음수 순이익도 포함합니다.
+- 판매 시세가 없는 품목은 `profit: null`, `revenue: null`, `hourly: null`, `status: "시세 없음"`으로 반환하며 배열의 마지막에 둡니다.
+- `includeAll`이 없거나 `true`가 아니면 두 배열을 응답에 포함하지 않습니다.
 
 ---
 

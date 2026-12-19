@@ -136,11 +136,17 @@ function indexSales(saleData) {
     return map
 }
 
-function salePriceFor(product, saleIndex) {
+function salePriceInfoFor(product, saleIndex) {
     const list = saleIndex.get(normalize(product)) || []
-    if (list.length === 0) return 0
+    if (list.length === 0) return { available: false, price: 0 }
     const common = list.find((item) => item.grade === '일반') || list[0]
-    return Number(common.price) || 0
+    const price = Number(common.price)
+    if (!Number.isFinite(price) || price <= 0) return { available: false, price: 0 }
+    return { available: true, price }
+}
+
+function salePriceFor(product, saleIndex) {
+    return salePriceInfoFor(product, saleIndex).price
 }
 
 function inventoryCraftable(recipe, inventory, prices) {
@@ -167,27 +173,39 @@ function inventoryCraftable(recipe, inventory, prices) {
     return true
 }
 
-function buildItems(job, level, tier, tool, recipes, saleIndex, purchaseIndex, body, potionReduction) {
+function buildItems(job, level, tier, tool, recipes, saleIndex, purchaseIndex, body, potionReduction, options = {}) {
+    const includeUnpriced = options.includeUnpriced === true
     const items = []
     const reduction = timeReduction(job, level)
     for (const recipe of recipes) {
         const quantity = outputQuantity(job, tier)
         const cost = recipeCost(recipe, purchaseIndex, body.materialPrices)
-        const unitPrice = salePriceFor(recipe.product, saleIndex)
+        const sale = salePriceInfoFor(recipe.product, saleIndex)
+        const unitPrice = sale.price
         const revenue = unitPrice * quantity
         const profit = revenue - cost
         const minutes = Math.max(0.01, recipe.timeSeconds * (1 - Math.min(95, reduction + potionReduction) / 100) / 60)
+        const unpriced = includeUnpriced && !sale.available
         items.push({
             product: recipe.product,
-            profit: Number(profit.toFixed(1)),
+            profit: unpriced ? null : Number(profit.toFixed(1)),
             cost: Number(cost.toFixed(1)),
-            revenue: Number(revenue.toFixed(1)),
+            revenue: unpriced ? null : Number(revenue.toFixed(1)),
             quantity: Number(quantity.toFixed(2)),
             minutes: Number(minutes.toFixed(2)),
-            hourly: Number((profit / (minutes / 60)).toFixed(0)),
+            hourly: unpriced ? null : Number((profit / (minutes / 60)).toFixed(0)),
             craftable: inventoryCraftable(recipe, body.inventory, purchaseIndex),
-            status: '계산 완료'
+            status: unpriced ? '시세 없음' : '계산 완료'
         })
+    }
+    if (includeUnpriced) {
+        items.sort((a, b) => {
+            if (a.profit == null && b.profit == null) return 0
+            if (a.profit == null) return 1
+            if (b.profit == null) return -1
+            return b.profit - a.profit
+        })
+        return items.map((item, index) => ({ rank: index + 1, ...item }))
     }
     items.sort((a, b) => b.profit - a.profit)
     return items.slice(0, 5).map((item, index) => ({ rank: index + 1, ...item }))
@@ -214,7 +232,7 @@ function calcRank(body, { db, saleData, fetchedAt }) {
     const withoutPotion = buildItems(job, level, tier, tool, recipes, saleIndex, prices, body, 0)
     const potionReduction = job === '요리사' ? 5.5 : 0
     const withPotion = buildItems(job, level, tier, tool, recipes, saleIndex, prices, body, potionReduction)
-    return {
+    const result = {
         job,
         level,
         tool,
@@ -225,6 +243,11 @@ function calcRank(body, { db, saleData, fetchedAt }) {
         pricesFetchedAt: fetchedAt || null,
         materialUpdatedAt: purchaseData.updatedAt || null
     }
+    if (body.includeAll === true) {
+        result.withoutPotionAll = buildItems(job, level, tier, tool, recipes, saleIndex, prices, body, 0, { includeUnpriced: true })
+        result.withPotionAll = buildItems(job, level, tier, tool, recipes, saleIndex, prices, body, potionReduction, { includeUnpriced: true })
+    }
+    return result
 }
 
 function catalogCount() {
