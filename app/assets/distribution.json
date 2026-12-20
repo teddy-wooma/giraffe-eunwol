@@ -441,6 +441,17 @@
             "MD5": "d8e4ec098ec2cebcb329cbad4e907ae5",
             "url": "https://eunwol.duckdns.org/dist-mods/eunwolcore-summary-1.0.1%2B26.2.jar"
           }
+        },
+        {
+          "id": "generated:visibleores:26.2",
+          "name": "Visible Ores 26.2",
+          "type": "File",
+          "artifact": {
+            "size": 271865,
+            "MD5": "29c16397db6dd81bbeea9944f4dfd679",
+            "path": "resourcepacks/VisibleOres-26.2.zip",
+            "url": "https://cdn.modrinth.com/data/GBUC6OK4/versions/sgGeG4Qx/Visible%20Ores%2026.2.zip"
+          }
         }
       ]
     }

@@ -299,6 +299,12 @@ class ProcessBuilder {
     build(){
         fs.ensureDirSync(this.gameDir)
         this.applyDefaultGameOptions()
+        const resourcePacks = this.server.modules
+            .filter(mdl => mdl.rawModule.type === Type.File)
+            .map(mdl => mdl.rawModule.artifact && mdl.rawModule.artifact.path)
+            .filter(packPath => typeof packPath === 'string' && packPath.startsWith('resourcepacks/'))
+            .map(packPath => 'file/' + path.basename(packPath))
+        this.enableResourcePacks(resourcePacks)
         const tempNativePath = path.join(os.tmpdir(), ConfigManager.getTempNativeFolder(), crypto.pseudoRandomBytes(16).toString('hex'))
         process.throwDeprecation = true
         this.setupLiteLoader()
