@@ -452,6 +452,17 @@
             "path": "resourcepacks/VisibleOres-26.2.zip",
             "url": "https://cdn.modrinth.com/data/GBUC6OK4/versions/sgGeG4Qx/Visible%20Ores%2026.2.zip"
           }
+        },
+        {
+          "id": "generated:fixmyeye:26.2",
+          "name": "Fix My Eye 26.2",
+          "type": "File",
+          "artifact": {
+            "size": 14025,
+            "MD5": "f2a255bb9957a2b89c6ce9940a36ef24",
+            "path": "resourcepacks/FixMyEye.zip",
+            "url": "https://eunwol.duckdns.org/dist-mods/FixMyEye.zip"
+          }
         }
       ]
     }
