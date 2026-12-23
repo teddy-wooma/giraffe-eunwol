@@ -730,8 +730,8 @@ async function launcherHeartbeat(ctx) {
 async function launcherSessionEnd(ctx) {
     const { db, config } = ctx
     const payload = verifyOrThrow(getBearer(ctx.req), config.jwtSecret, 'launcher')
-    db.prepare('UPDATE launcher_sessions SET ended_at = ? WHERE uuid = ? AND ended_at IS NULL')
-        .run(nowIso(), payload.sub)
+    db.prepare('UPDATE launcher_sessions SET ended_at = ? WHERE id = ? AND uuid = ? AND ended_at IS NULL')
+        .run(nowIso(), payload.sid, payload.sub)
     const endedUser = db.prepare('SELECT nickname FROM users WHERE uuid = ?').get(payload.sub)
     audit(db, (endedUser && endedUser.nickname) || payload.sub, 'launcher_session_end', payload.sub, { sessionId: payload.sid })
     return { status: 200, payload: { ok: true } }
@@ -2488,7 +2488,7 @@ async function adminOverview(ctx) {
     const todayStart = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z'
 
     const online = db.prepare(
-        'SELECT COUNT(*) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?'
+        'SELECT COUNT(DISTINCT uuid) AS c FROM launcher_sessions WHERE ended_at IS NULL AND last_heartbeat_at > ?'
     ).get(twoMinutesAgo).c
     const pending = db.prepare('SELECT COUNT(*) AS c FROM approval_requests WHERE status = \'pending\'').get().c
     const activeBans = db.prepare('SELECT COUNT(*) AS c FROM users WHERE status = \'banned\'').get().c
