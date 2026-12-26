@@ -78,6 +78,10 @@ mac:
   # ad-hoc 서명과 hardened runtime을 함께 쓰면 라이브러리 검증으로 실행이 막힐 수 있습니다.
   hardenedRuntime: false
 
+dmg:
+  # HFS+ 볼륨 이름의 한글 NFD 변환이 dmgbuild에서 실패하지 않도록 ASCII로 지정합니다.
+  title: 'Eunwol Launcher'
+
 # Linux Configuration
 linux:
   target: 'AppImage'
