@@ -18,8 +18,8 @@ Helios Launcher 를 기반으로 만들었으며, 군더더기 없이 게임 실
 | 플랫폼 | 파일 |
 | --- | --- |
 | Windows (x64) | `Eunwol-Launcher-setup-<버전>.exe` |
-| macOS (Apple Silicon) | `은월 런처-setup-<버전>-arm64.dmg` |
-| macOS (Intel) | `은월 런처-setup-<버전>-x64.dmg` |
+| macOS (Apple Silicon) | `Eunwol-Launcher-setup-<버전>-arm64.dmg` |
+| macOS (Intel) | `Eunwol-Launcher-setup-<버전>-x64.dmg` |
 
 설치 후 바탕화면의 **은월 런처** 아이콘을 실행하면 됩니다.
 
@@ -47,6 +47,18 @@ Helios Launcher 를 기반으로 만들었으며, 군더더기 없이 게임 실
 %APPDATA%\.eunwol\instances\eunwol\logs\latest.log
 ```
 
+macOS에서는 아래 경로입니다.
+
+```text
+~/Library/Application Support/은월 런처/logs/launcher.log
+~/.eunwol/instances/eunwol/logs/latest.log
+```
+
+- macOS에서 보안 경고로 실행이 막히면 `응용 프로그램`으로 복사한 뒤 시스템 설정 → 개인정보 보호 및 보안에서 허용하세요.
+- macOS에서 앱이 손상되었다는 경고가 나오면 아래 명령을 실행한 뒤 다시 여세요.
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/은월 런처.app"
+  ```
 - 창이 뜨지 않으면 `--no-sandbox` 옵션으로 실행해 보세요.
 - 게임 폴더: `%APPDATA%\.eunwol\instances\eunwol`
 - 모드 폴더: `%APPDATA%\.eunwol\instances\eunwol\mods` (설정 → 모드의 "폴더 열기")

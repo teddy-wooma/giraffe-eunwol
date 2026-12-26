@@ -71,8 +71,12 @@ mac:
       arch:
         - 'x64'
         - 'arm64'
-  artifactName: '${productName}-setup-${version}-${arch}.${ext}'
+  artifactName: 'Eunwol-Launcher-setup-${version}-${arch}.${ext}'
   category: 'public.app-category.games'
+  # 인증서가 없는 배포에서는 x64/arm64 모두 ad-hoc 서명해 실행 실패를 줄입니다.
+  identity: '-'
+  # ad-hoc 서명과 hardened runtime을 함께 쓰면 라이브러리 검증으로 실행이 막힐 수 있습니다.
+  hardenedRuntime: false
 
 # Linux Configuration
 linux:

@@ -25,6 +25,9 @@ jobs:
       - name: Build macOS (x64 + arm64)
         run: npm run dist:mac -- --publish never
 
+      - name: Generate checksums
+        run: shasum -a 256 dist/*.dmg > dist/SHA256SUMS-macos.txt
+
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -32,4 +35,6 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/latest-mac.yml
+            dist/SHA256SUMS-macos.txt
           if-no-files-found: error
